@@ -1,4 +1,4 @@
-# NutriMetrics Meal Planner
+# NutriMetrics Macro Tracker
 
 ## Requirements
 

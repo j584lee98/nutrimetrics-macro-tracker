@@ -119,6 +119,17 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .macro-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
 .macro-summary dt { color: var(--muted); font-size: 12px; }
 .macro-summary dd { margin: 6px 0 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+.macro-distribution { margin: 20px 0; }
+.macro-distribution h3 { margin: 0; font-size: 14px; }
+.macro-distribution .nutrient-note { margin: 8px 0; }
+.macro-distribution-content { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; }
+.macro-pie { width: 140px; height: 140px; flex: 0 0 140px; border-radius: 50%; }
+.macro-distribution-content .table-scroll { flex: 1 1 330px; }
+.macro-distribution table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: left; }
+.macro-distribution th, .macro-distribution td { padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.macro-distribution thead th { color: var(--muted); font-weight: 400; }
+.macro-distribution tbody th { font-weight: 700; }
+.macro-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 2px; }
 .text-button { padding: 5px 0; border: 0; background: transparent; color: #85463f; font: inherit; font-size: 12px; cursor: pointer; }
 .text-button:hover { text-decoration: underline; }
 .text-button:disabled { opacity: .6; cursor: wait; }

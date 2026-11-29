@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AppNav } from "@/app/components/app-nav";
 import { DeleteItemButton } from "@/app/components/delete-item-button";
 import { MacroSummary } from "@/app/components/macro-summary";
+import { MacroDistribution } from "@/app/components/macro-distribution";
 import { NutrientBreakdown } from "@/app/components/nutrient-breakdown";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -38,6 +39,7 @@ export default async function MealsPage() {
             </div>
             {meal._count.plans > 0 && <p className="meal-usage">Used in {meal._count.plans} {meal._count.plans === 1 ? "plan" : "plans"}</p>}
             <MacroSummary meals={[{ meal: builderMeal, quantity: 1 }]} />
+            <MacroDistribution meals={[{ meal: builderMeal, quantity: 1 }]} />
             <NutrientBreakdown kind="meal" meal={builderMeal} columns={columns} />
             <a className="button button-secondary button-small" href={`/meals/${encodeURIComponent(meal.id)}/edit`}>Edit meal<span className="visually-hidden"> {meal.name}</span></a>
           </article>

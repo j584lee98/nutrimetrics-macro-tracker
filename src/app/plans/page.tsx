@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AppNav } from "@/app/components/app-nav";
 import { DeleteItemButton } from "@/app/components/delete-item-button";
 import { MacroSummary } from "@/app/components/macro-summary";
+import { MacroDistribution } from "@/app/components/macro-distribution";
 import { NutrientBreakdown } from "@/app/components/nutrient-breakdown";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -37,6 +38,7 @@ export default async function PlansPage() {
               <DeleteItemButton id={plan.id} name={plan.name} kind="plan" />
             </div>
             <MacroSummary meals={meals} />
+            <MacroDistribution meals={meals} />
             <NutrientBreakdown kind="plan" name={plan.name} meals={meals} columns={columns} />
             <a className="button button-secondary button-small" href={`/plans/${encodeURIComponent(plan.id)}/edit`}>Edit plan<span className="visually-hidden"> {plan.name}</span></a>
           </article>
