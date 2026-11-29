@@ -12,10 +12,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const { id } = await params;
   const result = await db.$transaction(async (tx) => {
     if (!(await tx.mealPlan.findFirst({ where: { id, userId }, select: { id: true } }))) return "not-found";
-    if (!(await mealsAreAccessible(tx, userId, input.mealIds))) return "invalid-meal";
+    if (!(await mealsAreAccessible(tx, userId, input.meals.map(({ mealId }) => mealId)))) return "invalid-meal";
     await tx.mealPlan.update({ where: { id }, data: { name: input.name } });
     await tx.mealPlanMeal.deleteMany({ where: { mealPlanId: id } });
-    await tx.mealPlanMeal.createMany({ data: input.mealIds.map((mealId, position) => ({ mealPlanId: id, mealId, userId, position })) });
+    await tx.mealPlanMeal.createMany({ data: input.meals.map(({ mealId, quantity }, position) => ({ mealPlanId: id, mealId, quantity, userId, position })) });
     return "saved";
   });
   if (result === "not-found") return apiError("Meal plan not found.", 404);

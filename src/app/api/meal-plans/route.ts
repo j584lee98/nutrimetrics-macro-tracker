@@ -12,13 +12,13 @@ export async function GET(request: Request) {
       id: true,
       name: true,
       meals: {
-        select: { meal: { select: { id: true, name: true } } },
+        select: { quantity: true, meal: { select: { id: true, name: true } } },
         orderBy: [{ position: "asc" }, { mealId: "asc" }],
       },
     },
     orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   });
-  return Response.json(plans.map((plan) => ({ ...plan, meals: plan.meals.map(({ meal }) => meal) })), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(plans.map((plan) => ({ ...plan, meals: plan.meals.map(({ meal, quantity }) => ({ ...meal, quantity })) })), { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -30,12 +30,12 @@ export async function POST(request: Request) {
   const input = parsePlanInput(await readJson(request));
   if (typeof input === "string") return apiError(input, 400);
   const plan = await db.$transaction(async (tx) => {
-    if (!(await mealsAreAccessible(tx, userId, input.mealIds))) return null;
+    if (!(await mealsAreAccessible(tx, userId, input.meals.map(({ mealId }) => mealId)))) return null;
     const created = await tx.mealPlan.create({
       data: { userId, name: input.name },
       select: { id: true, name: true },
     });
-    await tx.mealPlanMeal.createMany({ data: input.mealIds.map((mealId, position) => ({ mealPlanId: created.id, mealId, userId, position })) });
+    await tx.mealPlanMeal.createMany({ data: input.meals.map(({ mealId, quantity }, position) => ({ mealPlanId: created.id, mealId, quantity, userId, position })) });
     return created;
   });
   if (!plan) return apiError("A selected meal is unavailable.", 400);

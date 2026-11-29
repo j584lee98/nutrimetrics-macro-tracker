@@ -28,6 +28,8 @@ export type BuilderMeal = {
   entries: BuilderEntry[];
 };
 
+export type PlanMeal = { meal: BuilderMeal; quantity: number };
+
 export const defaultNutrients = [
   { id: 1008, name: "Calories", unit: "kcal" },
   { id: 1003, name: "Protein", unit: "g" },

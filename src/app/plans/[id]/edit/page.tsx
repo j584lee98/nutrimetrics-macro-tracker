@@ -25,7 +25,7 @@ export default async function EditPlanPage({ params }: { params: Promise<{ id: s
       <AppNav current="plans" documentNavigation />
       <a href="/plans" className="back-link builder-back-link">← Back to your plans</a>
       <PlanBuilder meals={meals.map((meal) => toBuilderMeal(meal, session.user.id))} columns={columns}
-        plan={{ id: plan.id, name: plan.name, mealIds: plan.meals.map((meal) => meal.mealId) }} />
+        plan={{ id: plan.id, name: plan.name, meals: plan.meals.map(({ mealId, quantity }) => ({ mealId, quantity })) }} />
     </main>
   );
 }

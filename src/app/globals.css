@@ -211,6 +211,8 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .meal-usage { color: var(--muted); font-size: 12px; }
 .plan-meal-picker { max-width: 500px; margin: 24px 0; }
 .plan-meal-picker > label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 700; }
+.plan-servings { width: 90px; padding: 10px; border: 1px solid #cbd6c9; border-radius: 6px; background: white; color: var(--ink); font: inherit; }
+.plan-servings:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
 .plan-meal-picker-row { display: flex; gap: 10px; }
 .plan-meal-picker select { flex: 1; min-width: 0; padding: 10px; border: 1px solid #cbd6c9; border-radius: 6px; background: white; color: var(--ink); font: inherit; }
 .plan-meal-picker select:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }

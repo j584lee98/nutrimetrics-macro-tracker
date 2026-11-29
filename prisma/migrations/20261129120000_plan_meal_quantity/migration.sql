@@ -1,0 +1,1 @@
+ALTER TABLE "MealPlanMeal" ADD COLUMN "quantity" REAL NOT NULL DEFAULT 1;

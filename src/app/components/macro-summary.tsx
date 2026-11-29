@@ -1,4 +1,4 @@
-import type { BuilderMeal } from "@/lib/meal-builder";
+import type { PlanMeal } from "@/lib/meal-builder";
 import { displayTotal, planTotal } from "@/lib/nutrition-totals";
 
 const macros = [
@@ -8,7 +8,7 @@ const macros = [
   { id: 1004, label: "Fat", unit: "g" },
 ];
 
-export function MacroSummary({ meals }: { meals: BuilderMeal[] }) {
+export function MacroSummary({ meals }: { meals: PlanMeal[] }) {
   return (
     <dl className="macro-summary">
       {macros.map((macro) => (

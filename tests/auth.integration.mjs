@@ -294,12 +294,13 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const customMealPage = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(customMealPage, /Test custom bread/);
   assert.match(customMealPage, />12</);
-  const customPlanResponse = await request("/api/meal-plans", { cookie, body: { name: "Custom plan", mealIds: [customMeal.id] } });
+  const customPlanResponse = await request("/api/meal-plans", { cookie, body: { name: "Custom plan", meals: [{ mealId: customMeal.id, quantity: 1.5 }] } });
   assert.equal(customPlanResponse.status, 201);
   const customPlan = await customPlanResponse.json();
+  assert.equal((await prisma.mealPlanMeal.findFirstOrThrow({ where: { mealPlanId: customPlan.id } })).quantity, 1.5);
   const customPlanPage = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(customPlanPage, /Custom meal/);
-  assert.match(customPlanPage, />12</);
+  assert.match(customPlanPage, /<dt>Protein \(g\)<\/dt><dd>18<\/dd>/);
   assert.equal((await request(`/api/meal-plans/${customPlan.id}`, { cookie, method: "DELETE" })).status, 204);
   assert.equal((await request(`/api/custom-foods/${customFood.id}`, { cookie, method: "DELETE" })).status, 409);
   const customCopyResponse = await request(customPath, { cookie, body: { ...customInput, name: "Modified bread", nutrients: [{ id: 1003, value: 8 }] } });
@@ -352,6 +353,11 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(editPath, { cookie, method: "PUT", body: { name: "Dinner", entries: [] } })).status, 409);
   assert.equal((await request("/api/meal-plans", { cookie: secondCookie, body: { name: "Stolen", mealIds: [meal.id] } })).status, 400);
   assert.equal((await request("/api/meal-plans", { cookie, body: { name: "Duplicates", mealIds: [meal.id, meal.id] } })).status, 400);
+  for (const quantity of [0, -1, 0.0000001, 100000001, null, "2"]) {
+    assert.equal((await request("/api/meal-plans", { cookie, body: { name: "Invalid servings", meals: [{ mealId: meal.id, quantity }] } })).status, 400);
+  }
+  assert.equal((await request("/api/meal-plans", { cookie, body: { name: "Duplicates", meals: [{ mealId: meal.id, quantity: 1 }, { mealId: meal.id, quantity: 2 }] } })).status, 400);
+  assert.equal((await request("/api/meal-plans", { cookie: secondCookie, body: { name: "Stolen", meals: [{ mealId: meal.id, quantity: 2 }] } })).status, 400);
   const createPlan = await request("/api/meal-plans", { cookie, body: { name: "  Week one  ", mealIds: [meal.id, otherMeal.id] } });
   assert.equal(createPlan.status, 201, output);
   const plan = await createPlan.json();
@@ -375,9 +381,21 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.match(plansHtml, /<dt>Fat \(g\)<\/dt><dd>0 \(partial\)<\/dd>/);
   assert.match(plansHtml, /<dt>Calories \(kcal\)<\/dt><dd>—<\/dd>/);
   assert.match(plansHtml, /<caption class="visually-hidden">Renamed nutrient breakdown<\/caption>/);
-  assert.match(plansHtml, /<th scope="row">Dinner<\/th><td>—<\/td><td>6<\/td><td>—<\/td><td>0<\/td>/);
-  assert.match(plansHtml, /<th scope="row">Brunch<\/th><td>—<\/td><td>5<\/td><td>—<\/td><td>—<\/td>/);
-  assert.match(plansHtml, /<th scope="row">Total<\/th><td>—<\/td><td>11<\/td><td>—<\/td><td>0 \(partial\)<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Dinner<\/th><td>1<\/td><td>—<\/td><td>6<\/td><td>—<\/td><td>0<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Brunch<\/th><td>1<\/td><td>—<\/td><td>5<\/td><td>—<\/td><td>—<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>11<\/td><td>—<\/td><td>0 \(partial\)<\/td>/);
+  const scaledItems = [{ mealId: otherMeal.id, quantity: 2.5 }, { mealId: meal.id, quantity: 0.5 }];
+  assert.equal((await request(`/api/meal-plans/${plan.id}`, { cookie, method: "PUT", body: { name: "Renamed", meals: scaledItems } })).status, 200);
+  const scaledPlan = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(scaledPlan, /<dt>Protein \(g\)<\/dt><dd>17.5<\/dd>/);
+  assert.match(scaledPlan, /<th scope="row">Dinner<\/th><td>2.5<\/td><td>—<\/td><td>15<\/td>/);
+  assert.match(scaledPlan, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>17.5<\/td><td>—<\/td><td>0 \(partial\)<\/td>/);
+  const savedPlanItems = (await (await request("/api/meal-plans", { cookie })).json()).find((item) => item.id === plan.id).meals;
+  assert.deepEqual(savedPlanItems.map(({ id, quantity }) => ({ mealId: id, quantity })), scaledItems);
+  assert.match(await (await request(`/plans/${plan.id}/edit`, { cookie })).text(), /2\.5/);
+  assert.equal((await request(`/api/meal-plans/${plan.id}`, { cookie, method: "PUT", body: { name: "Bad update", meals: [{ mealId: meal.id, quantity: 0 }] } })).status, 400);
+  assert.equal((await prisma.mealPlanMeal.findFirstOrThrow({ where: { mealPlanId: plan.id, mealId: otherMeal.id } })).quantity, 2.5);
+  assert.equal((await request(`/api/meal-plans/${plan.id}`, { cookie, method: "PUT", body: { name: "Renamed", mealIds: [otherMeal.id, meal.id] } })).status, 200);
   assert.doesNotMatch(plansHtml, /Choose nutrient columns/);
   assert.doesNotMatch(plansHtml, /Your meals\./);
   const mealsList = await request("/meals", { cookie });
@@ -410,7 +428,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.match(revisedMeals, /<th scope="row">Test apple<\/th><td>2<\/td><td>whole apple<\/td><td>6<\/td><td>1.5<\/td><td>0.54<\/td><td>9<\/td>/);
   assert.match(revisedMeals, /<th scope="row">Test drink<\/th><td>2<\/td><td>serving<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td>/);
   const revisedPlans = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
-  assert.match(revisedPlans, /<th scope="row">Total<\/th><td>6 \(partial\)<\/td><td>1.5 \(partial\)<\/td><td>0.54 \(partial\)<\/td><td>9 \(partial\)<\/td>/);
+  assert.match(revisedPlans, /<th scope="row">Total<\/th><td><\/td><td>6 \(partial\)<\/td><td>1.5 \(partial\)<\/td><td>0.54 \(partial\)<\/td><td>9 \(partial\)<\/td>/);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: firstUser.id } })).nutrientPreferences, JSON.stringify(legacyPreferences));
   const cleanedOptions = await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [1079, 1258, 1109, 1106] } });
   assert.deepEqual((await cleanedOptions.json()).nutrients.map(({ id, name }) => [id, name]),
@@ -423,7 +441,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.deepEqual((await saveOptions.json()).nutrients.map((item) => item.id), [1087, 1003]);
   const selectedPlans = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(selectedPlans, /<th scope="col">Calcium \(mg\)<\/th><th scope="col">Protein \(g\)<\/th>/);
-  assert.match(selectedPlans, /<th scope="row">Brunch<\/th><td>—<\/td><td>5<\/td>/);
+  assert.match(selectedPlans, /<th scope="row">Brunch<\/th><td>1<\/td><td>—<\/td><td>5<\/td>/);
   const selectedMeals = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(selectedMeals, /<th scope="row">Test apple<\/th><td>2<\/td><td>whole apple<\/td><td>30<\/td><td>6<\/td>/);
   for (const path of ["/meals/new", `/meals/${meal.id}/edit`, "/plans/new", `/plans/${plan.id}/edit`, "/foods"]) {
@@ -435,7 +453,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal(secondOptions.nutrientPreferences, null);
   assert.equal((await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [] } })).status, 200);
   const emptyPlans = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
-  assert.match(emptyPlans, /<th scope="col">Meal<\/th><\/tr>/);
+  assert.match(emptyPlans, /<th scope="col">Meal<\/th><th scope="col">Servings<\/th><\/tr>/);
   const emptyMeals = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(emptyMeals, /<th scope="col">Food<\/th><th scope="col">Amount<\/th><th scope="col">Unit<\/th><\/tr>/);
   assert.match(emptyMeals, /<th scope="row">Total<\/th><td><\/td><td><\/td><\/tr>/);
@@ -555,5 +573,6 @@ test("authentication migration preserves existing records", { timeout: 60000 }, 
   const membership = await prisma.mealPlanMeal.findFirstOrThrow({ where: { mealPlanId: "old-plan" } });
   assert.equal(membership.mealId, "old-meal");
   assert.equal(membership.userId, "old-user");
+  assert.equal(membership.quantity, 1);
   assert.deepEqual(await prisma.$queryRaw`PRAGMA foreign_key_check`, []);
 });

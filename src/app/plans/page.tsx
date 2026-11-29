@@ -29,7 +29,7 @@ export default async function PlansPage() {
         <p className="nutrient-note">Values are estimates. A dash means unavailable; partial totals exclude missing values.</p>
         {plans.length === 0 && <p className="planner-empty">You don&apos;t have any plans yet.</p>}
         {plans.map((plan) => {
-          const meals = plan.meals.map(({ meal }) => toBuilderMeal(meal, session.user.id));
+          const meals = plan.meals.map(({ meal, quantity }) => ({ meal: toBuilderMeal(meal, session.user.id), quantity }));
           return (
           <article className="plan-card" key={plan.id}>
             <div className="plan-heading">

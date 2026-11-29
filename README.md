@@ -43,6 +43,8 @@ Keep `.env`, the database, and its backups private. `BETTER_AUTH_URL` must match
 
 Back up existing databases before migrating. The earlier meal-builder migration removes meal dates and requires unique meal names per user; rename duplicate names, including Unicode-equivalent names, before migrating.
 
+The plan-serving migration assigns one serving to each existing plan meal.
+
 ## Commands
 
 | Command | Purpose |

@@ -1,4 +1,4 @@
-import type { BuilderEntry, BuilderMeal } from "@/lib/meal-builder";
+import type { BuilderEntry, BuilderMeal, PlanMeal } from "@/lib/meal-builder";
 
 export type NutrientTotal = { value: number; partial: boolean } | null;
 
@@ -13,8 +13,13 @@ export function mealTotal(meal: BuilderMeal, nutrientId: number): NutrientTotal 
   return available.length ? { value: available.reduce((sum, value) => sum + value, 0), partial: available.length < amounts.length } : null;
 }
 
-export function planTotal(meals: BuilderMeal[], nutrientId: number): NutrientTotal {
-  const values = meals.map((meal) => mealTotal(meal, nutrientId));
+export function scaledMealTotal(meal: BuilderMeal, quantity: number, nutrientId: number): NutrientTotal {
+  const total = mealTotal(meal, nutrientId);
+  return total ? { value: total.value * quantity, partial: total.partial } : null;
+}
+
+export function planTotal(meals: PlanMeal[], nutrientId: number): NutrientTotal {
+  const values = meals.map(({ meal, quantity }) => scaledMealTotal(meal, quantity, nutrientId));
   const available = values.filter((value): value is NonNullable<NutrientTotal> => value !== null);
   return available.length ? {
     value: available.reduce((sum, value) => sum + value.value, 0),

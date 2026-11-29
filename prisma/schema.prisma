@@ -151,6 +151,7 @@ model MealPlanMeal {
   mealId     String
   userId     String
   position   Int      @default(0)
+  quantity   Float    @default(1)
   mealPlan   MealPlan @relation(fields: [mealPlanId, userId], references: [id, userId], onDelete: Cascade)
   meal       Meal     @relation(fields: [mealId, userId], references: [id, userId], onDelete: Cascade)
 

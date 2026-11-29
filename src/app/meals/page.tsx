@@ -37,7 +37,7 @@ export default async function MealsPage() {
               <DeleteItemButton id={meal.id} name={meal.name} kind="meal" planCount={meal._count.plans} />
             </div>
             {meal._count.plans > 0 && <p className="meal-usage">Used in {meal._count.plans} {meal._count.plans === 1 ? "plan" : "plans"}</p>}
-            <MacroSummary meals={[builderMeal]} />
+            <MacroSummary meals={[{ meal: builderMeal, quantity: 1 }]} />
             <NutrientBreakdown kind="meal" meal={builderMeal} columns={columns} />
             <a className="button button-secondary button-small" href={`/meals/${encodeURIComponent(meal.id)}/edit`}>Edit meal<span className="visually-hidden"> {meal.name}</span></a>
           </article>
