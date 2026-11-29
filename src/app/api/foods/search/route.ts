@@ -1,6 +1,7 @@
 import { auth } from "@/lib/auth";
 import { parseFoodSearch } from "@/lib/usda";
 import { getFoodTypePreferences } from "@/lib/food-type-preferences";
+import { requestUsda, USDA_TIMEOUT_MS, usdaNetworkCode } from "@/lib/usda-request";
 
 const PAGE_SIZE = 20;
 
@@ -29,18 +30,31 @@ export async function GET(request: Request) {
   }
 
   let response: Response;
+  const timeout = AbortSignal.timeout(USDA_TIMEOUT_MS);
   try {
-    response = await fetch("https://api.nal.usda.gov/fdc/v1/foods/search", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Api-Key": key },
-      body: JSON.stringify({ query, requireAllWords: true, pageSize: PAGE_SIZE, pageNumber: page, dataType }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    });
+    response = await requestUsda(
+      "https://api.nal.usda.gov/fdc/v1/foods/search",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Api-Key": key },
+        body: JSON.stringify({ query, requireAllWords: true, pageSize: PAGE_SIZE, pageNumber: page, dataType }),
+        cache: "no-store",
+      },
+      AbortSignal.any([request.signal, timeout]),
+    );
   } catch (cause) {
-    const timedOut = cause instanceof Error && cause.name === "TimeoutError";
-    console.error(timedOut ? "USDA food search timed out." : "USDA food search network request failed.");
-    return error(timedOut ? "USDA food search timed out. Please try again." : "Could not reach USDA food search. Please try again.", timedOut ? 504 : 502);
+    if (request.signal.aborted) {
+      console.error("USDA food search was cancelled by the client.");
+      return error("Food search was cancelled.", 499);
+    }
+    const timedOut = timeout.aborted || (cause instanceof Error && cause.name === "TimeoutError");
+    const code = usdaNetworkCode(cause);
+    console.error(timedOut ? "USDA food search timed out." : `USDA food search network request failed${code ? ` (${code})` : ""}.`);
+    const message = timedOut ? "USDA food search timed out. Please try again."
+      : code === "EAI_AGAIN" || code === "ENOTFOUND"
+        ? "Could not resolve the USDA server. Check your internet connection and DNS, then try again."
+        : "Could not reach USDA food search. Check your internet connection and try again.";
+    return error(message, timedOut ? 504 : 502);
   }
 
   if (!response.ok) {

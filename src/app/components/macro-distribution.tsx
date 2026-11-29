@@ -1,5 +1,5 @@
 import type { PlanMeal } from "@/lib/meal-builder";
-import { displayTotal, planTotal } from "@/lib/nutrition-totals";
+import { displayTotal, formatNumber, planTotal } from "@/lib/nutrition-totals";
 
 const macros = [
   { id: 1005, name: "Carbohydrates", factor: 4, color: "#739b79" },
@@ -35,7 +35,7 @@ export function MacroDistribution({ meals }: { meals: PlanMeal[] }) {
                 <th scope="row"><span className="macro-swatch" style={{ backgroundColor: color }} aria-hidden="true" />{name}</th>
                 <td>{grams ? `${displayTotal(grams)} g` : "—"}</td>
                 <td>{calories ? `${displayTotal(calories)} kcal` : "—"}</td>
-                <td>{percentage === null ? "—" : percentage > 0 && percentage < 0.01 ? "<0.01%" : `${percentage.toLocaleString(undefined, { maximumFractionDigits: 2 })}%`}</td>
+                <td>{percentage === null ? "—" : percentage > 0 && percentage < 0.05 ? "<0.1%" : `${formatNumber(percentage)}%`}</td>
               </tr>;
             })}</tbody>
           </table>

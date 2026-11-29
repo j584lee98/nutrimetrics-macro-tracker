@@ -2,6 +2,13 @@ import type { BuilderEntry, BuilderMeal, PlanMeal } from "@/lib/meal-builder";
 
 export type NutrientTotal = { value: number; partial: boolean } | null;
 
+export function formatNumber(value: number): string {
+  return value.toLocaleString(undefined, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
+
 export function entryValue(entry: BuilderEntry, nutrientId: number): number | null {
   const nutrient = entry.food.nutrients.find((item) => item.id === nutrientId);
   return nutrient ? nutrient.value * entry.quantity * entry.basisPerUnit / 100 : null;
@@ -28,5 +35,5 @@ export function planTotal(meals: PlanMeal[], nutrientId: number): NutrientTotal 
 }
 
 export function displayTotal(total: NutrientTotal) {
-  return total ? `${total.value.toLocaleString(undefined, { maximumSignificantDigits: 6 })}${total.partial ? " (partial)" : ""}` : "—";
+  return total ? `${formatNumber(total.value)}${total.partial ? " (partial)" : ""}` : "—";
 }

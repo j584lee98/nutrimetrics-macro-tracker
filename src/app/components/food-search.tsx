@@ -5,6 +5,7 @@ import type { FoodSearchResults } from "@/lib/food-search";
 import type { NutrientColumn } from "@/lib/meal-builder";
 import type { FoodType } from "@/lib/food-types";
 import { FoodTypeFilter, useFoodTypeFilter } from "@/app/components/food-type-filter";
+import { formatNumber } from "@/lib/nutrition-totals";
 
 export function FoodSearch({ columns, initialFoodTypes }: { columns: NutrientColumn[]; initialFoodTypes: FoodType[] }) {
   const [query, setQuery] = useState("");
@@ -111,7 +112,7 @@ export function FoodSearch({ columns, initialFoodTypes }: { columns: NutrientCol
                           <tbody>
                             {columns.map((column) => {
                               const nutrient = food.nutrients.find((item) => item.id === column.id);
-                              return <tr key={column.id}><th scope="row">{column.name}</th><td>{nutrient ? `${nutrient.value.toLocaleString(undefined, { maximumSignificantDigits: 8 })} ${nutrient.unit}` : "—"}</td><td>{nutrient ? nutrient.derivation ?? "Not provided" : "—"}</td></tr>;
+                              return <tr key={column.id}><th scope="row">{column.name}</th><td>{nutrient ? `${formatNumber(nutrient.value)} ${nutrient.unit}` : "—"}</td><td>{nutrient ? nutrient.derivation ?? "Not provided" : "—"}</td></tr>;
                             })}
                           </tbody>
                         </table>

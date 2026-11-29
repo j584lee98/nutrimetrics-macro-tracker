@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { apiError, checkMutationOrigin, getUserId, isRecord, readJson } from "@/lib/meal-plan-api";
 import { foodInclude, toBuilderFood } from "@/lib/builder-food";
 import type { BuilderFood, NutrientBasis } from "@/lib/meal-builder";
+import { requestUsda, USDA_TIMEOUT_MS, usdaNetworkCode } from "@/lib/usda-request";
 
 function parseDetails(data: unknown, fdcId: number) {
   if (!isRecord(data) || data.fdcId !== fdcId || typeof data.description !== "string" || !Array.isArray(data.foodNutrients)) {
@@ -74,16 +75,25 @@ export async function POST(request: Request) {
     return apiError("Food search is not configured. Set USDA_API_KEY on the server.", 503);
   }
   let response: Response;
+  const timeout = AbortSignal.timeout(USDA_TIMEOUT_MS);
   try {
-    response = await fetch(`https://api.nal.usda.gov/fdc/v1/food/${fdcId}`, {
+    response = await requestUsda(`https://api.nal.usda.gov/fdc/v1/food/${fdcId}`, {
       headers: { "X-Api-Key": key },
       cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    });
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === "TimeoutError";
-    console.error(timedOut ? "USDA food details timed out." : "USDA food details request failed.");
-    return apiError(timedOut ? "USDA food details timed out. Please try again." : "Could not reach USDA. Please try again.", timedOut ? 504 : 502);
+    }, AbortSignal.any([request.signal, timeout]));
+  } catch (cause) {
+    if (request.signal.aborted) {
+      console.error("USDA food details request was cancelled by the client.");
+      return apiError("Food request was cancelled.", 499);
+    }
+    const timedOut = timeout.aborted || (cause instanceof Error && cause.name === "TimeoutError");
+    const code = usdaNetworkCode(cause);
+    console.error(timedOut ? "USDA food details timed out." : `USDA food details request failed${code ? ` (${code})` : ""}.`);
+    const message = timedOut ? "USDA food details timed out. Please try again."
+      : code === "EAI_AGAIN" || code === "ENOTFOUND"
+        ? "Could not resolve the USDA server. Check your internet connection and DNS, then try again."
+        : "Could not reach USDA. Please try again.";
+    return apiError(message, timedOut ? 504 : 502);
   }
   if (!response.ok) {
     console.error(`USDA food details returned HTTP ${response.status}.`);

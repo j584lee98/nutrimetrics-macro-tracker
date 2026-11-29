@@ -3,9 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { FoodPicker } from "@/app/components/food-picker";
 import { CustomFoodPicker } from "@/app/components/custom-food-picker";
+import { DecimalInput } from "@/app/components/decimal-input";
 import { useUnsavedChanges } from "@/app/components/use-unsaved-changes";
 import { requestJson } from "@/lib/client-request";
 import { type BuilderEntry, type BuilderFood, type BuilderMeal, type NutrientColumn } from "@/lib/meal-builder";
+import { formatNumber } from "@/lib/nutrition-totals";
 import type { FoodType } from "@/lib/food-types";
 
 type DraftEntry = {
@@ -30,13 +32,13 @@ function scaledValue(entry: DraftEntry, nutrientId: number): number | null {
   const nutrient = entry.food.nutrients.find((item) => item.id === nutrientId);
   const quantity = Number(entry.quantity);
   const conversion = Number(entry.basisPerUnit);
-  if (!nutrient || !entry.basis || !entry.unitLabel.trim() || !Number.isFinite(quantity) || quantity <= 0 ||
-      !Number.isFinite(conversion) || conversion <= 0 || quantity * conversion > 100000000) return null;
+  if (!nutrient || !entry.basis || !entry.unitLabel.trim() || !entry.quantity.trim() || !Number.isFinite(quantity) || quantity < 0 ||
+      !Number.isFinite(conversion) || conversion <= 0) return null;
   return nutrient.value * quantity * conversion / 100;
 }
 
 function format(value: number) {
-  return value.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+  return formatNumber(value);
 }
 
 function snapshot(name: string, entries: DraftEntry[]) {
@@ -65,12 +67,12 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
     const amount = portion?.amount ?? 1;
     const quantity = Number(entry.quantity);
     const oldConversion = Number(entry.basisPerUnit);
-    const equivalent = quantity > 0 && oldConversion > 0 ? quantity * oldConversion / amount : quantity;
+    const equivalent = quantity >= 0 && oldConversion > 0 ? quantity * oldConversion / amount : quantity;
     update(entry.key, {
       choice,
       unitLabel: portion?.label ?? (entry.basis === "unit" ? entry.food.defaultUnit ?? "" : entry.basis),
       basisPerUnit: String(amount),
-      quantity: Number.isFinite(equivalent) && equivalent > 0 ? String(Number(equivalent.toPrecision(10))) : entry.quantity,
+      quantity: entry.quantity.trim() && Number.isFinite(equivalent) && equivalent >= 0 ? String(equivalent) : entry.quantity,
     });
   }
 
@@ -93,10 +95,9 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
       basisPerUnit: Number(entry.basisPerUnit),
       basis: entry.basis,
     }));
-    if (payload.some((entry) => !entry.basis || !entry.unitLabel || !Number.isFinite(entry.quantity) ||
-      entry.quantity <= 0 || !Number.isFinite(entry.basisPerUnit) || entry.basisPerUnit <= 0 ||
-      entry.quantity * entry.basisPerUnit > 100000000)) {
-      return setError("Choose a nutrient basis and enter a positive amount and conversion for each food.");
+    if (payload.some((entry, index) => !entry.basis || !entry.unitLabel || !entries[index].quantity.trim() ||
+      !Number.isFinite(entry.quantity) || entry.quantity < 0 || !Number.isFinite(entry.basisPerUnit) || entry.basisPerUnit <= 0)) {
+      return setError("Choose a nutrient basis and enter a non-negative amount and positive conversion for each food.");
     }
     setSaving(true);
     setError("");
@@ -150,7 +151,7 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
                           </select>
                         </label>
                       )}
-                      <label>Amount<input type="number" min="0.000001" step="any" value={entry.quantity} onChange={(event) => update(entry.key, { quantity: event.target.value })} required /></label>
+                      <label>Amount<DecimalInput min="0" value={entry.quantity} onChange={(value) => update(entry.key, { quantity: value })} required /></label>
                       <label>Unit
                         <select value={entry.choice} onChange={(event) => chooseUnit(entry, event.target.value)} disabled={!entry.basis}>
                           <option value="base">{entry.basis === "unit" ? entry.food.defaultUnit : entry.basis || "Choose basis"}</option>
@@ -160,7 +161,7 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
                       </label>
                       {entry.choice === "custom" && <>
                         <label>Unit name<input value={entry.unitLabel} onChange={(event) => update(entry.key, { unitLabel: event.target.value })} placeholder="e.g. tbsp" maxLength={100} required /></label>
-                        <label>{entry.basis === "unit" ? entry.food.defaultUnit : entry.basis} per unit<input type="number" min="0.000001" step="any" value={entry.basisPerUnit} onChange={(event) => update(entry.key, { basisPerUnit: event.target.value })} required /></label>
+                        <label>{entry.basis === "unit" ? entry.food.defaultUnit : entry.basis} per unit<DecimalInput min="0" value={entry.basisPerUnit} onChange={(value) => update(entry.key, { basisPerUnit: value })} required /></label>
                       </>}
                     </div>
                   </td>

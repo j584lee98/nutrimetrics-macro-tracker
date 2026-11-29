@@ -1,4 +1,6 @@
 const originalFetch = globalThis.fetch;
+const searchAttempts = new Map();
+const detailAttempts = new Map();
 
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
@@ -10,7 +12,12 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.pathname.startsWith("/fdc/v1/food/")) {
     const id = Number(url.pathname.split("/").pop());
-    if (![123, 456, 789].includes(id)) return new Response("", { status: 404 });
+    const attempts = (detailAttempts.get(id) ?? 0) + 1;
+    detailAttempts.set(id, attempts);
+    if (id === 909 && attempts === 1) {
+      throw new TypeError("fetch failed", { cause: Object.assign(new Error("DNS lookup failed"), { code: "EAI_AGAIN" }) });
+    }
+    if (![123, 456, 789, 909].includes(id)) return new Response("", { status: 404 });
     return Response.json({
       fdcId: id,
       description: id === 123 ? "Test apple" : id === 456 ? "Test drink" : "Unknown basis",
@@ -34,6 +41,8 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.pathname !== "/fdc/v1/foods/search") return new Response("", { status: 404 });
   const request = JSON.parse(init.body);
+  const attempts = (searchAttempts.get(request.query) ?? 0) + 1;
+  searchAttempts.set(request.query, attempts);
   const allowedTypes = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"];
   if (!Array.isArray(request.dataType) || request.dataType.length === 0 ||
       request.dataType.some((type) => !allowedTypes.includes(type))) {
@@ -58,7 +67,15 @@ globalThis.fetch = async (input, init) => {
       })),
     });
   }
-  if (request.query === "rate limit") return new Response("", { status: 429 });
+  if (request.query === "retry network" && attempts < 3) {
+    throw new TypeError("fetch failed", { cause: Object.assign(new Error("DNS lookup failed"), { code: "EAI_AGAIN" }) });
+  }
+  if (request.query === "persistent network" && attempts <= 3) {
+    throw new TypeError("fetch failed", { cause: Object.assign(new Error("DNS lookup failed"), { code: "ENOTFOUND" }) });
+  }
+  if (request.query === "retry unavailable" && attempts === 1) return new Response("", { status: 503 });
+  if (request.query === "rate limit" && attempts === 1) return new Response("", { status: 429 });
+  if (request.query === "bad key" && attempts === 1) return new Response("", { status: 403 });
   if (request.query === "page error" && request.pageNumber === 2) return new Response("", { status: 429 });
   if (request.query === "bad response") return Response.json({ foods: "invalid" });
   if (request.query === "RAW + Brocc") return Response.json({

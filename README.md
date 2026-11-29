@@ -45,6 +45,10 @@ Back up existing databases before migrating. The earlier meal-builder migration 
 
 The plan-serving migration assigns one serving to each existing plan meal.
 
+Meal food amounts accept any finite non-negative value, including zero. Values are displayed to one decimal place when not being edited; calculations and saved amounts retain their entered precision.
+
+USDA search and food imports retry temporary connection failures and HTTP 502, 503, and 504 responses within a 16-second limit. DNS retries are spaced five seconds apart to allow transient failures to clear. A persistent DNS error indicates the server could not resolve USDA's hostname; check the server's internet and DNS configuration. USDA's default limit is 1,000 requests per hour per IP address (the demo key has lower limits); HTTP 429 indicates the limit was reached.
+
 ## Commands
 
 | Command | Purpose |

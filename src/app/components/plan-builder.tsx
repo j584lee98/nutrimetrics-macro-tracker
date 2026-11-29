@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useUnsavedChanges } from "@/app/components/use-unsaved-changes";
+import { DecimalInput } from "@/app/components/decimal-input";
 import { requestJson } from "@/lib/client-request";
 import { type BuilderMeal, type NutrientColumn } from "@/lib/meal-builder";
 import { displayTotal, scaledMealTotal, planTotal } from "@/lib/nutrition-totals";
@@ -79,8 +80,8 @@ export function PlanBuilder({ meals, plan, columns }: {
             <thead><tr><th scope="col">Meal</th><th scope="col">Servings</th>{columns.map((column) => <th key={column.id} scope="col">{column.name} ({column.unit})</th>)}<th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
             <tbody>{chosen.map(({ meal, quantity, quantityText }) => <tr key={meal.id}>
               <th scope="row">{meal.name}</th>
-              <td><input className="plan-servings" type="number" min="0.000001" max="100000000" step="any" required aria-label={`Servings of ${meal.name}`}
-                value={quantityText} onChange={(event) => setItems((current) => current.map((item) => item.mealId === meal.id ? { ...item, quantity: event.target.value } : item))} /></td>
+              <td><DecimalInput className="plan-servings" min="0.000001" max="100000000" required aria-label={`Servings of ${meal.name}`}
+                value={quantityText} onChange={(value) => setItems((current) => current.map((item) => item.mealId === meal.id ? { ...item, quantity: value } : item))} /></td>
               {columns.map((column) => <td key={column.id}>{displayTotal(validQuantity(quantity) ? scaledMealTotal(meal, quantity, column.id) : null)}</td>)}
               <td><button className="text-button" type="button" onClick={() => setItems((current) => current.filter((item) => item.mealId !== meal.id))} aria-label={`Remove ${meal.name} from plan`}>Remove</button></td>
             </tr>)}</tbody>

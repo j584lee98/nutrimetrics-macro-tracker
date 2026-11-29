@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { FoodPicker } from "@/app/components/food-picker";
+import { DecimalInput } from "@/app/components/decimal-input";
 import { requestJson } from "@/lib/client-request";
 import type { BuilderFood, NutrientColumn } from "@/lib/meal-builder";
 import type { FoodType } from "@/lib/food-types";
@@ -81,7 +82,7 @@ export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
       {sourceFdcId && <p className="nutrient-note"><a href={`https://fdc.nal.usda.gov/food-details/${sourceFdcId}/nutrients`} target="_blank" rel="noopener noreferrer">Check USDA details <span className="visually-hidden">(opens in a new tab)</span>↗</a></p>}
       <label className="builder-name">Food name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
       <div className="custom-food-serving">
-        <label>Default amount<input type="number" min="0.000001" max="100000000" step="any" value={amount} onChange={(event) => setAmount(event.target.value)} required /></label>
+        <label>Default amount<DecimalInput min="0.000001" max="100000000" value={amount} onChange={setAmount} required /></label>
         <label>Default unit<input value={unit} onChange={(event) => setUnit(event.target.value)} maxLength={100} placeholder="e.g. g, ml, apple" required /></label>
       </div>
       <h2>Nutrients</h2>
@@ -92,7 +93,7 @@ export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
             <legend>{label}</legend>
             {nutrients.map((nutrient) => (
               <label key={nutrient.id}>{nutrient.name} ({nutrient.unit})
-                <input type="number" min="0" max="100000000" step="any" value={values[nutrient.id] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [nutrient.id]: event.target.value }))} />
+                <DecimalInput min="0" max="100000000" value={values[nutrient.id] ?? ""} onChange={(value) => setValues((current) => ({ ...current, [nutrient.id]: value }))} />
               </label>
             ))}
           </fieldset>

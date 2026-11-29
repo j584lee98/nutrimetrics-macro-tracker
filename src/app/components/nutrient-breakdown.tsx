@@ -1,5 +1,5 @@
 import { type BuilderMeal, type NutrientColumn, type PlanMeal } from "@/lib/meal-builder";
-import { displayTotal, entryValue, planTotal, scaledMealTotal } from "@/lib/nutrition-totals";
+import { displayTotal, entryValue, formatNumber, planTotal, scaledMealTotal } from "@/lib/nutrition-totals";
 
 export function NutrientBreakdown(props: ({ kind: "meal"; meal: BuilderMeal } | { kind: "plan"; name: string; meals: PlanMeal[] }) & { columns: NutrientColumn[] }) {
   const meals = props.kind === "meal" ? [{ meal: props.meal, quantity: 1 }] : props.meals;
@@ -24,7 +24,7 @@ export function NutrientBreakdown(props: ({ kind: "meal"; meal: BuilderMeal } | 
             {props.kind === "meal" ? props.meal.entries.map((entry) => (
               <tr key={entry.key}>
                 <th scope="row">{entry.food.name}</th>
-                <td>{entry.quantity}</td><td>{entry.unitLabel}</td>
+                <td>{formatNumber(entry.quantity)}</td><td>{entry.unitLabel}</td>
                 {columns.map((column) => {
                   const value = entryValue(entry, column.id);
                   return <td key={column.id}>{displayTotal(value === null ? null : { value, partial: false })}</td>;
@@ -33,7 +33,7 @@ export function NutrientBreakdown(props: ({ kind: "meal"; meal: BuilderMeal } | 
             )) : props.meals.map(({ meal, quantity }) => (
               <tr key={meal.id}>
                 <th scope="row">{meal.name}</th>
-                <td>{quantity}</td>
+                <td>{formatNumber(quantity)}</td>
                 {columns.map((column) => <td key={column.id}>{displayTotal(scaledMealTotal(meal, quantity, column.id))}</td>)}
               </tr>
             ))}

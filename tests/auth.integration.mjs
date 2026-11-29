@@ -165,6 +165,15 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   }
   assert.equal((await request("/api/foods/search?q=rate%20limit", { cookie })).status, 429);
   assert.equal((await request("/api/foods/search?q=page%20error&page=2", { cookie })).status, 429);
+  const retryStart = Date.now();
+  assert.equal((await request("/api/foods/search?q=retry%20network", { cookie })).status, 200);
+  assert.ok(Date.now() - retryStart >= 10000, "DNS retries should allow time for cached failures to clear");
+  assert.equal((await request("/api/foods/search?q=retry%20unavailable", { cookie })).status, 200);
+  const dnsFailure = await request("/api/foods/search?q=persistent%20network", { cookie });
+  assert.equal(dnsFailure.status, 502);
+  assert.match((await dnsFailure.json()).error, /DNS/);
+  assert.equal((await request("/api/foods/search?q=persistent%20network", { cookie })).status, 200);
+  assert.match((await (await request("/api/foods/search?q=bad%20key", { cookie })).json()).error, /API key/);
   assert.equal((await request("/api/foods/search?q=bad%20response", { cookie })).status, 502);
   const anonymous = await request("/dashboard", { redirect: "manual" });
   assert.equal(anonymous.status, 307);
@@ -241,6 +250,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const mealsPath = "/api/meals";
   assert.equal((await request("/api/foods/import", { body: { fdcId: 123 } })).status, 401);
   assert.equal((await request("/api/foods/import", { cookie, origin: "https://evil.example", body: { fdcId: 123 } })).status, 403);
+  const retriedImport = await request("/api/foods/import", { cookie, body: { fdcId: 909 } });
+  assert.equal(retriedImport.status, 200);
+  assert.equal((await retriedImport.json()).fdcId, 909);
   const imported = await request("/api/foods/import", { cookie, body: { fdcId: 123 } });
   assert.equal(imported.status, 200);
   const apple = await imported.json();
@@ -304,7 +316,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(`/api/meals/${customMeal.id}`, { cookie, method: "PUT", body: { name: "Custom meal", entries: [customEntry] } })).status, 200);
   const customMealPage = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(customMealPage, /Test custom bread/);
-  assert.match(customMealPage, />12</);
+  assert.match(customMealPage, />12\.0</);
   assert.match(customMealPage, /Chart and percentages are unavailable because one or more macro values are missing or partial/);
   const customPlanResponse = await request("/api/meal-plans", { cookie, body: { name: "Custom plan", meals: [{ mealId: customMeal.id, quantity: 1.5 }] } });
   assert.equal(customPlanResponse.status, 201);
@@ -312,7 +324,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await prisma.mealPlanMeal.findFirstOrThrow({ where: { mealPlanId: customPlan.id } })).quantity, 1.5);
   const customPlanPage = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(customPlanPage, /Custom meal/);
-  assert.match(customPlanPage, /<dt>Protein \(g\)<\/dt><dd>18<\/dd>/);
+  assert.match(customPlanPage, /<dt>Protein \(g\)<\/dt><dd>18\.0<\/dd>/);
   assert.equal((await request(`/api/meal-plans/${customPlan.id}`, { cookie, method: "DELETE" })).status, 204);
   const macroFoodResponse = await request(customPath, { cookie, body: {
     name: "Macro food", amount: 100, unit: "g",
@@ -329,9 +341,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const macroMealCard = macroMealHtml.match(/<article class="plan-card"[^>]*>(?:(?!<\/article>).)*<h2>Macro meal<\/h2>.*?<\/article>/)?.[0];
   assert.ok(macroMealCard);
   assert.match(macroMealCard, /class="macro-pie"/);
-  assert.match(macroMealCard, /Carbohydrates<\/th><td>20 g<\/td><td>80 kcal<\/td><td>51.28%<\/td>/);
-  assert.match(macroMealCard, /Protein<\/th><td>10 g<\/td><td>40 kcal<\/td><td>25.64%<\/td>/);
-  assert.match(macroMealCard, /Fat<\/th><td>4 g<\/td><td>36 kcal<\/td><td>23.08%<\/td>/);
+  assert.match(macroMealCard, /Carbohydrates<\/th><td>20\.0 g<\/td><td>80\.0 kcal<\/td><td>51\.3%<\/td>/);
+  assert.match(macroMealCard, /Protein<\/th><td>10\.0 g<\/td><td>40\.0 kcal<\/td><td>25\.6%<\/td>/);
+  assert.match(macroMealCard, /Fat<\/th><td>4\.0 g<\/td><td>36\.0 kcal<\/td><td>23\.1%<\/td>/);
   const macroPlanResponse = await request("/api/meal-plans", { cookie, body: {
     name: "Macro plan", meals: [{ mealId: macroMeal.id, quantity: 1.5 }],
   } });
@@ -340,8 +352,8 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const macroPlanHtml = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   const macroPlanCard = macroPlanHtml.match(/<article class="plan-card"[^>]*>(?:(?!<\/article>).)*<h2>Macro plan<\/h2>.*?<\/article>/)?.[0];
   assert.ok(macroPlanCard);
-  assert.match(macroPlanCard, /Carbohydrates<\/th><td>30 g<\/td><td>120 kcal<\/td><td>51.28%<\/td>/);
-  assert.match(macroPlanCard, /Protein<\/th><td>15 g<\/td><td>60 kcal<\/td><td>25.64%<\/td>/);
+  assert.match(macroPlanCard, /Carbohydrates<\/th><td>30\.0 g<\/td><td>120\.0 kcal<\/td><td>51\.3%<\/td>/);
+  assert.match(macroPlanCard, /Protein<\/th><td>15\.0 g<\/td><td>60\.0 kcal<\/td><td>25\.6%<\/td>/);
   assert.equal((await request(`/api/meal-plans/${macroPlan.id}`, { cookie, method: "PUT", body: {
     name: "Macro plan", meals: [{ mealId: macroMeal.id, quantity: 1 }, { mealId: customMeal.id, quantity: 1 }],
   } })).status, 200);
@@ -375,7 +387,16 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(`/api/custom-foods/${metricFood.id}`, { cookie, method: "DELETE" })).status, 204);
   const entry = { foodId: apple.id, quantity: 2, unitLabel: "whole apple", basisPerUnit: 150, basis: "g" };
   assert.equal((await request(mealsPath, { cookie, body: { name: " ", entries: [] } })).status, 400);
-  assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, quantity: 0 }] } })).status, 400);
+  assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, quantity: -1 }] } })).status, 400);
+  for (const quantity of [0, 0.0000001, 175.0123, 100000001]) {
+    const response = await request(mealsPath, { cookie, body: { name: `Amount ${quantity}`, entries: [{ ...entry, quantity }] } });
+    assert.equal(response.status, 201);
+    const amountMeal = await response.json();
+    assert.equal((await prisma.mealEntry.findFirstOrThrow({ where: { mealId: amountMeal.id } })).quantity, quantity);
+    const html = await (await request(`/meals/${amountMeal.id}/edit`, { cookie })).text();
+    assert.match(html, /<label>Amount<input required="" type="number" min="0" step="any" value="/);
+    assert.equal((await request(`/api/meals/${amountMeal.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
   assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, basisPerUnit: -1 }] } })).status, 400);
   assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, basis: "ml" }] } })).status, 400);
   const secondUser = await prisma.user.findUniqueOrThrow({ where: { email: "second@example.com" } });
@@ -434,19 +455,19 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const plansList = await request("/plans", { cookie });
   assert.equal(plansList.status, 200);
   const plansHtml = (await plansList.text()).replaceAll("<!-- -->", "");
-  assert.match(plansHtml, /<dt>Protein \(g\)<\/dt><dd>11<\/dd>/);
-  assert.match(plansHtml, /<dt>Fat \(g\)<\/dt><dd>0 \(partial\)<\/dd>/);
+  assert.match(plansHtml, /<dt>Protein \(g\)<\/dt><dd>11\.0<\/dd>/);
+  assert.match(plansHtml, /<dt>Fat \(g\)<\/dt><dd>0\.0 \(partial\)<\/dd>/);
   assert.match(plansHtml, /<dt>Calories \(kcal\)<\/dt><dd>—<\/dd>/);
   assert.match(plansHtml, /<caption class="visually-hidden">Renamed nutrient breakdown<\/caption>/);
-  assert.match(plansHtml, /<th scope="row">Dinner<\/th><td>1<\/td><td>—<\/td><td>6<\/td><td>—<\/td><td>0<\/td>/);
-  assert.match(plansHtml, /<th scope="row">Brunch<\/th><td>1<\/td><td>—<\/td><td>5<\/td><td>—<\/td><td>—<\/td>/);
-  assert.match(plansHtml, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>11<\/td><td>—<\/td><td>0 \(partial\)<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Dinner<\/th><td>1\.0<\/td><td>—<\/td><td>6\.0<\/td><td>—<\/td><td>0\.0<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Brunch<\/th><td>1\.0<\/td><td>—<\/td><td>5\.0<\/td><td>—<\/td><td>—<\/td>/);
+  assert.match(plansHtml, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>11\.0<\/td><td>—<\/td><td>0\.0 \(partial\)<\/td>/);
   const scaledItems = [{ mealId: otherMeal.id, quantity: 2.5 }, { mealId: meal.id, quantity: 0.5 }];
   assert.equal((await request(`/api/meal-plans/${plan.id}`, { cookie, method: "PUT", body: { name: "Renamed", meals: scaledItems } })).status, 200);
   const scaledPlan = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(scaledPlan, /<dt>Protein \(g\)<\/dt><dd>17.5<\/dd>/);
-  assert.match(scaledPlan, /<th scope="row">Dinner<\/th><td>2.5<\/td><td>—<\/td><td>15<\/td>/);
-  assert.match(scaledPlan, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>17.5<\/td><td>—<\/td><td>0 \(partial\)<\/td>/);
+  assert.match(scaledPlan, /<th scope="row">Dinner<\/th><td>2\.5<\/td><td>—<\/td><td>15\.0<\/td>/);
+  assert.match(scaledPlan, /<th scope="row">Total<\/th><td><\/td><td>—<\/td><td>17\.5<\/td><td>—<\/td><td>0\.0 \(partial\)<\/td>/);
   const savedPlanItems = (await (await request("/api/meal-plans", { cookie })).json()).find((item) => item.id === plan.id).meals;
   assert.deepEqual(savedPlanItems.map(({ id, quantity }) => ({ mealId: id, quantity })), scaledItems);
   assert.match(await (await request(`/plans/${plan.id}/edit`, { cookie })).text(), /2\.5/);
@@ -458,12 +479,12 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const mealsList = await request("/meals", { cookie });
   assert.equal(mealsList.status, 200);
   const mealsHtml = (await mealsList.text()).replaceAll("<!-- -->", "");
-  assert.match(mealsHtml, /<dt>Protein \(g\)<\/dt><dd>5<\/dd>/);
-  assert.match(mealsHtml, /<dt>Protein \(g\)<\/dt><dd>6<\/dd>/);
+  assert.match(mealsHtml, /<dt>Protein \(g\)<\/dt><dd>5\.0<\/dd>/);
+  assert.match(mealsHtml, /<dt>Protein \(g\)<\/dt><dd>6\.0<\/dd>/);
   assert.match(mealsHtml, /<caption class="visually-hidden">Dinner nutrient breakdown<\/caption>/);
   assert.match(mealsHtml, /<th scope="col">Food<\/th><th scope="col">Amount<\/th><th scope="col">Unit<\/th>/);
-  assert.match(mealsHtml, /<th scope="row">Test apple<\/th><td>2<\/td><td>whole apple<\/td><td>—<\/td><td>6<\/td><td>—<\/td><td>0<\/td>/);
-  assert.match(mealsHtml, /<th scope="row">Total<\/th><td><\/td><td><\/td><td>—<\/td><td>6<\/td><td>—<\/td><td>0<\/td>/);
+  assert.match(mealsHtml, /<th scope="row">Test apple<\/th><td>2\.0<\/td><td>whole apple<\/td><td>—<\/td><td>6\.0<\/td><td>—<\/td><td>0\.0<\/td>/);
+  assert.match(mealsHtml, /<th scope="row">Total<\/th><td><\/td><td><\/td><td>—<\/td><td>6\.0<\/td><td>—<\/td><td>0\.0<\/td>/);
   assert.doesNotMatch(mealsHtml, /Your plans\./);
   assert.doesNotMatch(await (await request("/meals", { cookie: secondCookie })).text(), /Brunch|Dinner/);
   assert.doesNotMatch(await (await request("/plans", { cookie: secondCookie })).text(), /Renamed/);
@@ -482,10 +503,10 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.doesNotMatch(revisedOptions, /Vitamin E, added|Serine|Fatty acids, total saturated|Fiber, total dietary/);
   const revisedMeals = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(revisedMeals, /<th scope="col">Fiber \(g\)<\/th><th scope="col">Saturated Fat \(g\)<\/th><th scope="col">Vitamin E \(mg\)<\/th><th scope="col">Vitamin A, RAE \(µg\)<\/th>/);
-  assert.match(revisedMeals, /<th scope="row">Test apple<\/th><td>2<\/td><td>whole apple<\/td><td>6<\/td><td>1.5<\/td><td>0.54<\/td><td>9<\/td>/);
-  assert.match(revisedMeals, /<th scope="row">Test drink<\/th><td>2<\/td><td>serving<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td>/);
+  assert.match(revisedMeals, /<th scope="row">Test apple<\/th><td>2\.0<\/td><td>whole apple<\/td><td>6\.0<\/td><td>1\.5<\/td><td>0\.5<\/td><td>9\.0<\/td>/);
+  assert.match(revisedMeals, /<th scope="row">Test drink<\/th><td>2\.0<\/td><td>serving<\/td><td>—<\/td><td>—<\/td><td>—<\/td><td>—<\/td>/);
   const revisedPlans = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
-  assert.match(revisedPlans, /<th scope="row">Total<\/th><td><\/td><td>6 \(partial\)<\/td><td>1.5 \(partial\)<\/td><td>0.54 \(partial\)<\/td><td>9 \(partial\)<\/td>/);
+  assert.match(revisedPlans, /<th scope="row">Total<\/th><td><\/td><td>6\.0 \(partial\)<\/td><td>1\.5 \(partial\)<\/td><td>0\.5 \(partial\)<\/td><td>9\.0 \(partial\)<\/td>/);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: firstUser.id } })).nutrientPreferences, JSON.stringify(legacyPreferences));
   const cleanedOptions = await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [1079, 1258, 1109, 1106] } });
   assert.deepEqual((await cleanedOptions.json()).nutrients.map(({ id, name }) => [id, name]),
@@ -498,9 +519,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.deepEqual((await saveOptions.json()).nutrients.map((item) => item.id), [1087, 1003]);
   const selectedPlans = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(selectedPlans, /<th scope="col">Calcium \(mg\)<\/th><th scope="col">Protein \(g\)<\/th>/);
-  assert.match(selectedPlans, /<th scope="row">Brunch<\/th><td>1<\/td><td>—<\/td><td>5<\/td>/);
+  assert.match(selectedPlans, /<th scope="row">Brunch<\/th><td>1\.0<\/td><td>—<\/td><td>5\.0<\/td>/);
   const selectedMeals = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
-  assert.match(selectedMeals, /<th scope="row">Test apple<\/th><td>2<\/td><td>whole apple<\/td><td>30<\/td><td>6<\/td>/);
+  assert.match(selectedMeals, /<th scope="row">Test apple<\/th><td>2\.0<\/td><td>whole apple<\/td><td>30\.0<\/td><td>6\.0<\/td>/);
   for (const path of ["/meals/new", `/meals/${meal.id}/edit`, "/plans/new", `/plans/${plan.id}/edit`, "/foods"]) {
     const html = await (await request(path, { cookie })).text();
     assert.match(html, /Calcium/);

@@ -19,10 +19,9 @@ export function parseMealInput(body: unknown): { name: string; nameKey: string; 
     if (
       !isRecord(entry) || typeof entry.foodId !== "string" || entry.foodId.length < 1 || entry.foodId.length > 128 ||
       !validName(entry.unitLabel) || (entry.basis !== "g" && entry.basis !== "ml" && entry.basis !== "unit") ||
-      typeof entry.quantity !== "number" || !Number.isFinite(entry.quantity) || entry.quantity <= 0 ||
-      typeof entry.basisPerUnit !== "number" || !Number.isFinite(entry.basisPerUnit) || entry.basisPerUnit <= 0 ||
-      entry.quantity * entry.basisPerUnit > 100000000
-    ) return "Enter a valid positive amount and unit conversion for each food.";
+      typeof entry.quantity !== "number" || !Number.isFinite(entry.quantity) || entry.quantity < 0 ||
+      typeof entry.basisPerUnit !== "number" || !Number.isFinite(entry.basisPerUnit) || entry.basisPerUnit <= 0
+    ) return "Enter a valid non-negative amount and positive unit conversion for each food.";
     entries.push({
       foodId: entry.foodId,
       quantity: entry.quantity,
