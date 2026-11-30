@@ -24,6 +24,7 @@ model User {
   meals             Meal[]
   customFoods       Food[]
   nutrientOverrides FoodNutrientOverride[]
+  savedUsdaFoods    UserUsdaFood[]
 }
 
 model Session {
@@ -74,6 +75,7 @@ model Food {
   id                String                 @id @default(cuid())
   name              String
   fdcId             Int?                   @unique
+  usdaDataType      String?
   ownerId           String?
   nutrientBasis     String                 @default("g")
   portionsJson      String                 @default("[]")
@@ -85,8 +87,19 @@ model Food {
   nutrients         FoodNutrient[]
   nutrientOverrides FoodNutrientOverride[]
   mealEntries       MealEntry[]
+  savedBy           UserUsdaFood[]
 
   @@index([ownerId])
+}
+
+model UserUsdaFood {
+  userId String
+  foodId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  food   Food   @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@id([userId, foodId])
+  @@index([foodId])
 }
 
 model Nutrient {

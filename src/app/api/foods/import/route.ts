@@ -4,6 +4,7 @@ import { apiError, checkMutationOrigin, getUserId, isRecord, readJson } from "@/
 import { foodInclude, toBuilderFood } from "@/lib/builder-food";
 import type { BuilderFood, NutrientBasis } from "@/lib/meal-builder";
 import { requestUsda, USDA_TIMEOUT_MS, usdaNetworkCode } from "@/lib/usda-request";
+import { foodTypes } from "@/lib/food-types";
 
 function parseDetails(data: unknown, fdcId: number) {
   if (!isRecord(data) || data.fdcId !== fdcId || typeof data.description !== "string" || !Array.isArray(data.foodNutrients)) {
@@ -52,7 +53,8 @@ function parseDetails(data: unknown, fdcId: number) {
         ? item.foodNutrientDerivation.description : null,
     });
   }
-  return { name: data.description, basis, portions, nutrients };
+  const dataType = foodTypes.find((type) => type.value === data.dataType)?.value ?? null;
+  return { name: data.description, basis, portions, nutrients, dataType };
 }
 
 export async function POST(request: Request) {
@@ -67,7 +69,14 @@ export async function POST(request: Request) {
   const fdcId = body.fdcId;
   const existing = await db.food.findUnique({ where: { fdcId }, include: foodInclude });
   if (existing?.ownerId) return apiError("USDA food is unavailable.", 409);
-  if (existing) return Response.json(toBuilderFood(existing), { headers: { "Cache-Control": "no-store" } });
+  if (existing) {
+    await db.userUsdaFood.upsert({
+      where: { userId_foodId: { userId, foodId: existing.id } },
+      create: { userId, foodId: existing.id },
+      update: {},
+    });
+    return Response.json(toBuilderFood(existing), { headers: { "Cache-Control": "no-store" } });
+  }
 
   const key = process.env.USDA_API_KEY?.trim();
   if (!key) {
@@ -113,7 +122,14 @@ export async function POST(request: Request) {
     const food = await db.$transaction(async (tx) => {
       const found = await tx.food.findUnique({ where: { fdcId }, include: foodInclude });
       if (found?.ownerId) throw new Error("USDA food ID conflicts with a private food.");
-      if (found) return found;
+      if (found) {
+        await tx.userUsdaFood.upsert({
+          where: { userId_foodId: { userId, foodId: found.id } },
+          create: { userId, foodId: found.id },
+          update: {},
+        });
+        return found;
+      }
       for (const nutrient of details.nutrients) {
         const stored = await tx.nutrient.upsert({
           where: { id: nutrient.id },
@@ -124,24 +140,34 @@ export async function POST(request: Request) {
           throw new Error(`Inconsistent unit for USDA nutrient ${nutrient.id}.`);
         }
       }
-      return tx.food.create({
+      const created = await tx.food.create({
         data: {
           fdcId,
           name: details.name,
+          usdaDataType: details.dataType,
           nutrientBasis: details.basis,
           portionsJson: JSON.stringify(details.portions),
+          savedBy: { create: { userId } },
           nutrients: { create: details.nutrients.map((nutrient) => ({
             nutrientId: nutrient.id, per100Unit: nutrient.value, derivation: nutrient.derivation,
           })) },
         },
         include: foodInclude,
       });
+      return created;
     });
     return Response.json(toBuilderFood(food), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const food = await db.food.findUnique({ where: { fdcId }, include: foodInclude });
-      if (food && !food.ownerId) return Response.json(toBuilderFood(food), { headers: { "Cache-Control": "no-store" } });
+      if (food && !food.ownerId) {
+        await db.userUsdaFood.upsert({
+          where: { userId_foodId: { userId, foodId: food.id } },
+          create: { userId, foodId: food.id },
+          update: {},
+        });
+        return Response.json(toBuilderFood(food), { headers: { "Cache-Control": "no-store" } });
+      }
     }
     throw error;
   }

@@ -49,6 +49,8 @@ Meal food amounts accept any finite non-negative value, including zero. A zero-a
 
 USDA search and food imports retry temporary connection failures and HTTP 502, 503, and 504 responses within a 16-second limit. DNS retries are spaced five seconds apart to allow transient failures to clear. A persistent DNS error indicates the server could not resolve USDA's hostname; check the server's internet and DNS configuration. USDA's default limit is 1,000 requests per hour per IP address (the demo key has lower limits); HTTP 429 indicates the limit was reached.
 
+Search also shows your previously imported USDA foods separately from live results. Cached data may be outdated; its date is when the app first stored the food. Older foods in your saved meals are included, but older imports not present in a saved meal cannot be associated with an account. When a saved food's type is unknown, it is included with a warning because the food-type filter cannot be verified.
+
 ## Commands
 
 | Command | Purpose |

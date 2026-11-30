@@ -75,6 +75,7 @@ globalThis.fetch = async (input, init) => {
   }
   if (request.query === "retry unavailable" && attempts === 1) return new Response("", { status: 503 });
   if (request.query === "rate limit" && attempts === 1) return new Response("", { status: 429 });
+  if (request.query === "test apple") return new Response("", { status: 429 });
   if (request.query === "bad key" && attempts === 1) return new Response("", { status: 403 });
   if (request.query === "page error" && request.pageNumber === 2) return new Response("", { status: 429 });
   if (request.query === "bad response") return Response.json({ foods: "invalid" });

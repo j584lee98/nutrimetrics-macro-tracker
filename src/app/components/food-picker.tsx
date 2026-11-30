@@ -5,6 +5,7 @@ import { requestJson } from "@/lib/client-request";
 import { isBuilderFood, type BuilderFood } from "@/lib/meal-builder";
 import type { FoodType } from "@/lib/food-types";
 import { FoodTypeFilter, useFoodTypeFilter } from "@/app/components/food-type-filter";
+import { CachedFoodResults } from "@/app/components/cached-food-results";
 
 type Suggestion = { fdcId: number; description: string; dataType: string | null; brand: string | null };
 type SearchPage = { key: string; page: number; totalPages: number; foods: Suggestion[] };
@@ -138,6 +139,7 @@ export function FoodPicker({ onAdd, initialFoodTypes, label = "Add a food" }: { 
       {filter.error && <p className="form-error" role="alert">{filter.error}</p>}
       {query.trim() && (
         <div className="food-suggestions" aria-live="polite">
+          {searchError && <p className="form-error" role="alert">{searchError} <button type="button" className="text-button" onClick={() => setRetry((current) => current + 1)}>Retry USDA search</button></p>}
           {customSearched === query.trim() && customFoods.map((food) => (
             <button type="button" key={food.id} disabled={adding} onClick={() => {
               onAdd(food);
@@ -149,12 +151,19 @@ export function FoodPicker({ onAdd, initialFoodTypes, label = "Add a food" }: { 
               <strong>{food.name}</strong><span>Custom food</span>
             </button>
           ))}
+          {!filter.saving && <CachedFoodResults key={searchKey} query={query.trim()} disabled={adding} onAdd={(food) => {
+            onAdd(food);
+            setQuery("");
+            setResults(null);
+            setRequestedPage({ key: "", page: 1 });
+            setCustomFoods([]);
+          }} />}
           {(filter.saving || loading || (!searchError && !visibleResults)) && <p>Searching USDA...</p>}
-          {!filter.saving && !loading && !searchError && visibleResults && visibleResults.foods.length === 0 && <p>{filter.types.length ? "No USDA foods found." : "Select a food type to search USDA."}</p>}
+          {!filter.saving && !loading && !searchError && visibleResults && visibleResults.foods.length === 0 && <p>{filter.types.length ? "No live USDA foods found." : "Select a food type to search USDA."}</p>}
           {!filter.saving && visibleResults?.foods.map((food) => (
             <button type="button" key={food.fdcId} disabled={adding} onClick={() => void add(food.fdcId)}>
               <strong>{food.description}</strong>
-              <span>{[food.dataType, food.brand].filter(Boolean).join(" · ")}</span>
+              <span>{["Live USDA result", food.dataType, food.brand].filter(Boolean).join(" · ")}</span>
             </button>
           ))}
           {!filter.saving && visibleResults && visibleResults.totalPages > 1 && (
@@ -172,7 +181,6 @@ export function FoodPicker({ onAdd, initialFoodTypes, label = "Add a food" }: { 
           )}
         </div>
       )}
-      {searchError && <p className="form-error" role="alert">{searchError} <button type="button" className="text-button" onClick={() => setRetry((current) => current + 1)}>Retry USDA search</button></p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {customError && <p className="form-error" role="alert">{customError}</p>}
       {adding && <p className="field-hint" role="status">Adding food...</p>}

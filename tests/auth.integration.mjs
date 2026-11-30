@@ -267,6 +267,47 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal(unknown.basis, "unknown");
   assert.equal((await request("/api/foods/import", { cookie, body: { fdcId: 999 } })).status, 404);
 
+  const cachedPath = "/api/foods/cached?q=test";
+  assert.equal((await request(cachedPath)).status, 401);
+  assert.equal((await request("/api/foods/cached?q=%20", { cookie })).status, 400);
+  assert.equal((await request("/api/foods/cached?q=test&page=0", { cookie })).status, 400);
+  const cachedResponse = await request(cachedPath, { cookie });
+  assert.equal(cachedResponse.headers.get("cache-control"), "no-store");
+  const cached = await cachedResponse.json();
+  assert.deepEqual(cached.foods.map(({ food }) => food.name), ["Test apple", "Test drink"]);
+  assert.deepEqual(cached.foods.map(({ dataType }) => dataType), ["Foundation", "Branded"]);
+  assert.equal(cached.foods[0].food.nutrients.find((nutrient) => nutrient.id === 1003).value, 2);
+  assert.ok(!Number.isNaN(Date.parse(cached.foods[0].cachedAt)));
+  assert.deepEqual((await (await request("/api/foods/cached?q=APPLE%20TEST", { cookie })).json()).foods.map(({ food }) => food.name), ["Test apple"]);
+  const liveFailure = await request("/api/foods/search?q=test%20apple", { cookie });
+  assert.equal(liveFailure.status, 429);
+  assert.match((await liveFailure.json()).error, /limit/i);
+  assert.equal((await (await request("/api/foods/cached?q=test%20apple", { cookie })).json()).foods[0].food.id, apple.id);
+  assert.deepEqual((await (await request(cachedPath, { cookie: secondCookie })).json()).foods, []);
+  await prisma.food.update({ where: { id: drink.id }, data: { usdaDataType: null } });
+  assert.equal((await request(typesPath, { cookie, method: "PUT", body: { types: ["SR Legacy"] } })).status, 200);
+  const unknownType = await (await request(cachedPath, { cookie })).json();
+  assert.deepEqual(unknownType.foods.map(({ food, dataType }) => ({ name: food.name, dataType })), [{ name: "Test drink", dataType: null }]);
+  assert.equal((await request(typesPath, { cookie, method: "PUT", body: { types: [] } })).status, 200);
+  assert.deepEqual((await (await request(cachedPath, { cookie })).json()).foods, []);
+  assert.equal((await request(typesPath, { cookie, method: "PUT", body: { types: allTypes } })).status, 200);
+  assert.equal((await request("/api/foods/import", { cookie: secondCookie, body: { fdcId: 123 } })).status, 200);
+  assert.deepEqual((await (await request(cachedPath, { cookie: secondCookie })).json()).foods.map(({ food }) => food.name), ["Test apple"]);
+  const cachedUser = await prisma.user.findUniqueOrThrow({ where: { email: "test@example.com" } });
+  for (let index = 0; index < 21; index++) {
+    await prisma.food.create({ data: {
+      name: `Paging USDA ${String(index).padStart(2, "0")}`, fdcId: 9000000 + index,
+      usdaDataType: "Foundation", savedBy: { create: { userId: cachedUser.id } },
+    } });
+  }
+  const firstCachedPage = await (await request("/api/foods/cached?q=paging", { cookie })).json();
+  const secondCachedPage = await (await request("/api/foods/cached?q=paging&page=2", { cookie })).json();
+  assert.equal(firstCachedPage.foods.length, 20);
+  assert.equal(firstCachedPage.hasMore, true);
+  assert.equal(secondCachedPage.foods.length, 1);
+  assert.equal(secondCachedPage.hasMore, false);
+  await prisma.food.deleteMany({ where: { fdcId: { gte: 9000000, lte: 9000020 } } });
+
   const zeroDrink = { foodId: drink.id, quantity: 0, unitLabel: "ml", basisPerUnit: 1, basis: "ml" };
   const appleEntry = { foodId: apple.id, quantity: 100, unitLabel: "g", basisPerUnit: 1, basis: "g" };
   const createTestMeal = async (name, entries) => {
@@ -671,9 +712,11 @@ test("authentication migration preserves existing records", { timeout: 60000 }, 
   await prisma.$executeRaw`INSERT INTO "User" ("id", "email", "passwordHash", "updatedAt") VALUES ('old-user', 'old@example.com', 'old-hash', CURRENT_TIMESTAMP)`;
   await prisma.$executeRaw`INSERT INTO "Session" ("id", "userId", "tokenHash", "expiresAt") VALUES ('old-session', 'old-user', 'old-token-hash', CURRENT_TIMESTAMP)`;
   await prisma.$executeRaw`INSERT INTO "Food" ("id", "name", "ownerId", "updatedAt") VALUES ('old-food', 'Old food', 'old-user', CURRENT_TIMESTAMP)`;
+  await prisma.$executeRaw`INSERT INTO "Food" ("id", "name", "fdcId", "updatedAt") VALUES ('old-usda', 'Old USDA food', 12345, CURRENT_TIMESTAMP), ('unused-usda', 'Unused USDA food', 12346, CURRENT_TIMESTAMP)`;
   await prisma.$executeRaw`INSERT INTO "MealPlan" ("id", "name", "userId", "updatedAt") VALUES ('old-plan', 'Old plan', 'old-user', CURRENT_TIMESTAMP)`;
   await prisma.$executeRaw`INSERT INTO "Meal" ("id", "name", "date", "mealPlanId") VALUES ('old-meal', 'Old meal', '2028-01-02', 'old-plan')`;
   await prisma.$executeRaw`INSERT INTO "MealEntry" ("id", "mealId", "foodId", "grams") VALUES ('old-entry', 'old-meal', 'old-food', 150)`;
+  await prisma.$executeRaw`INSERT INTO "MealEntry" ("id", "mealId", "foodId", "grams") VALUES ('old-usda-entry', 'old-meal', 'old-usda', 100)`;
 
   runPrisma(["migrate", "deploy"]);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: "old-user" } })).passwordHash, "old-hash");
@@ -692,5 +735,7 @@ test("authentication migration preserves existing records", { timeout: 60000 }, 
   assert.equal(membership.mealId, "old-meal");
   assert.equal(membership.userId, "old-user");
   assert.equal(membership.quantity, 1);
+  assert.deepEqual(await prisma.userUsdaFood.findMany({ select: { userId: true, foodId: true } }), [{ userId: "old-user", foodId: "old-usda" }]);
+  assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-usda" } })).usdaDataType, null);
   assert.deepEqual(await prisma.$queryRaw`PRAGMA foreign_key_check`, []);
 });

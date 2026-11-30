@@ -169,6 +169,7 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .food-suggestions button:disabled { opacity: .6; cursor: wait; }
 .food-suggestions button span, .food-suggestions p { color: var(--muted); font-size: 12px; }
 .food-suggestions p { padding: 12px; margin: 0; }
+.food-suggestions .form-error { color: #85463f; }
 .food-suggestions .food-suggestion-pages { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; color: var(--muted); font-size: 12px; }
 .food-suggestions .food-suggestion-pages button { display: inline-block; width: auto; padding: 8px; border: 0; color: var(--green); text-align: center; }
 .food-suggestions .food-suggestion-pages button:disabled { cursor: default; }

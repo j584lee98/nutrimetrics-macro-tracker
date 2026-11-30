@@ -6,6 +6,7 @@ import type { NutrientColumn } from "@/lib/meal-builder";
 import type { FoodType } from "@/lib/food-types";
 import { FoodTypeFilter, useFoodTypeFilter } from "@/app/components/food-type-filter";
 import { formatNumber } from "@/lib/nutrition-totals";
+import { CachedFoodResults } from "@/app/components/cached-food-results";
 
 export function FoodSearch({ columns, initialFoodTypes }: { columns: NutrientColumn[]; initialFoodTypes: FoodType[] }) {
   const [query, setQuery] = useState("");
@@ -81,14 +82,15 @@ export function FoodSearch({ columns, initialFoodTypes }: { columns: NutrientCol
       </form>
       {filter.error && <p className="form-error search-message" role="alert">{filter.error}</p>}
       {error && <p className="form-error search-message" role="alert">{error}</p>}
+      {searchedQuery && !filter.saving && <CachedFoodResults key={`${searchedQuery}\n${filterKey}`} query={searchedQuery} columns={columns} />}
       <div aria-live="polite">
         {loading && <p className="search-message">Searching USDA foods...</p>}
         {!loading && !filter.saving && results && (
           <>
             <p className="search-summary">
               {results.totalHits === 0
-                ? filter.types.length ? `No foods found for “${searchedQuery}”.` : "Select at least one food type to search."
-                : `${results.totalHits.toLocaleString()} results for “${searchedQuery}”`}
+                ? filter.types.length ? `No live USDA foods found for “${searchedQuery}”.` : "Select at least one food type to search."
+                : `${results.totalHits.toLocaleString()} live USDA results for “${searchedQuery}”`}
             </p>
             <div className="food-list">
               {results.foods.map((food) => (
@@ -132,7 +134,7 @@ export function FoodSearch({ columns, initialFoodTypes }: { columns: NutrientCol
           </>
         )}
       </div>
-      <p className="source-note">Source: U.S. Department of Agriculture, Agricultural Research Service, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">FoodData Central</a>. Search results are not saved to your account.</p>
+      <p className="source-note">Source: U.S. Department of Agriculture, Agricultural Research Service, <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">FoodData Central</a>. Live search results are not saved until imported.</p>
     </section>
   );
 }
