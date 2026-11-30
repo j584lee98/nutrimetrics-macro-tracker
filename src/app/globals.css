@@ -83,6 +83,14 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .lookup-heading { max-width: 900px; margin: 45px auto 28px; }
 .lookup-heading h1 { margin: 10px 0; font-size: clamp(32px, 4vw, 46px); letter-spacing: -1.5px; }
 .search-panel { max-width: 900px; margin: 0 auto; padding: 38px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.daily-tracker h3 { margin: 24px 0 8px; font-size: 15px; }
+.daily-section { padding-top: 8px; margin-top: 24px; border-top: 1px solid var(--line); }
+.daily-date, .daily-inputs label { display: grid; gap: 8px; font-size: 13px; font-weight: 700; }
+.daily-date { max-width: 220px; margin: 20px 0; }
+.daily-inputs { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.daily-inputs label { flex: 1 1 150px; }
+.daily-date input, .daily-inputs input, .daily-inputs select { width: 100%; min-width: 0; padding: 10px; border: 1px solid #cbd6c9; border-radius: 6px; background: white; color: var(--ink); font: inherit; }
+.daily-date input:focus-visible, .daily-inputs input:focus-visible, .daily-inputs select:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
 .search-panel h2 { margin: 12px 0; font-size: 34px; letter-spacing: -1px; }
 .search-intro, .search-message, .search-summary, .source-note, .nutrient-note { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .search-form { display: flex; gap: 10px; margin-top: 24px; }
