@@ -39,6 +39,21 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 Keep `.env`, the database, and its backups private. `BETTER_AUTH_URL` must match the browser's app origin.
 
+## Docker
+
+Install Docker with Compose, copy `.env.example` to `.env`, and set `USDA_API_KEY` and a stable `BETTER_AUTH_SECRET` of at least 32 characters. Compose reads these values from `.env`; the file is not included in the image. Then run:
+
+```sh
+docker compose up --build -d
+docker compose logs -f app
+```
+
+Open http://localhost:3000. The container runs as a non-root user and applies existing Prisma migrations before starting; migration failures stop startup. The SQLite database is stored in the `app-data` Docker volume, not in the local development database. It persists across container rebuilds and `docker compose down`; `docker compose down -v` deletes it.
+
+Back up the volume before upgrading or applying migrations. To use an existing database, stop the app and copy a consistent SQLite backup into the volume at `/data/nutrimetrics.db` before starting; the directory must be writable by the container's `node` user (UID 1000). Do not copy a live SQLite database without using SQLite's backup procedure. Run a single application instance against this volume.
+
+Compose binds to localhost by default. To change the host port, set `APP_PORT` and set `BETTER_AUTH_URL` to the matching browser origin (for example, `http://localhost:3001`). Changes to `.env` require recreating the container with `docker compose up -d`. To stop without deleting data, run `docker compose down`.
+
 ## Database migrations
 
 Back up existing databases before migrating. The earlier meal-builder migration removes meal dates and requires unique meal names per user; rename duplicate names, including Unicode-equivalent names, before migrating.

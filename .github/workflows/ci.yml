@@ -26,3 +26,31 @@ jobs:
       - run: npm run build
       - run: npm run test:auth
       - run: npm run test:browser
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BETTER_AUTH_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-only-secret-not-for-production-123456789
+      USDA_API_KEY: ci-test-key
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build -d --wait
+      - name: Verify the app and persisted session
+        run: |
+          curl --fail --silent --show-error http://localhost:3000/ > /dev/null
+          curl --fail --silent --show-error -c /tmp/nutrimetrics-cookie \
+            -H 'Content-Type: application/json' -H 'Origin: http://localhost:3000' \
+            -d '{"name":"CI Test","email":"container@example.test","password":"ci-test-password-123"}' \
+            http://localhost:3000/api/auth/sign-up/email > /dev/null
+          docker compose restart app
+          docker compose up -d --wait
+          curl --fail --silent --show-error -b /tmp/nutrimetrics-cookie \
+            http://localhost:3000/api/auth/get-session | jq -e '.user.email == "container@example.test"'
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose logs app
+      - name: Stop container
+        if: always()
+        run: docker compose down
