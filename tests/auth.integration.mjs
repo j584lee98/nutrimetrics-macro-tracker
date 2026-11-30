@@ -266,6 +266,46 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const unknown = await (await request("/api/foods/import", { cookie, body: { fdcId: 789 } })).json();
   assert.equal(unknown.basis, "unknown");
   assert.equal((await request("/api/foods/import", { cookie, body: { fdcId: 999 } })).status, 404);
+
+  const zeroDrink = { foodId: drink.id, quantity: 0, unitLabel: "ml", basisPerUnit: 1, basis: "ml" };
+  const appleEntry = { foodId: apple.id, quantity: 100, unitLabel: "g", basisPerUnit: 1, basis: "g" };
+  const createTestMeal = async (name, entries) => {
+    const response = await request(mealsPath, { cookie, body: { name, entries } });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const zeroMeal = await createTestMeal("Zero quantity meal", [zeroDrink]);
+  const mixedMeal = await createTestMeal("Mixed quantity meal", [appleEntry, zeroDrink]);
+  const partialMeal = await createTestMeal("Missing nutrient meal", [
+    { ...appleEntry, quantity: 0 }, { ...zeroDrink, quantity: 100 },
+  ]);
+  const missingMeal = await createTestMeal("Unavailable nutrient meal", [{ ...zeroDrink, quantity: 100 }]);
+  const mealCards = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
+  const card = (html, name) => {
+    const result = html.match(new RegExp(`<article class="plan-card"[^>]*>(?:(?!<\\/article>).)*<h2>${name}<\\/h2>.*?<\\/article>`))?.[0];
+    assert.ok(result, `Could not find ${name}`);
+    return result;
+  };
+  assert.match(card(mealCards, "Zero quantity meal"), /<dt>Fat \(g\)<\/dt><dd>0\.0<\/dd>/);
+  assert.match(card(mealCards, "Mixed quantity meal"), /<dt>Fat \(g\)<\/dt><dd>0\.0<\/dd>/);
+  assert.match(card(mealCards, "Missing nutrient meal"), /<dt>Fat \(g\)<\/dt><dd>0\.0 \(partial\)<\/dd>/);
+  assert.match(card(mealCards, "Unavailable nutrient meal"), /<dt>Fat \(g\)<\/dt><dd>—<\/dd>/);
+  const zeroEditor = (await (await request(`/meals/${zeroMeal.id}/edit`, { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(zeroEditor, /<th scope="row">Total<\/th><td><\/td><td>0\.0<\/td><td>0\.0<\/td><td>0\.0<\/td><td>0\.0<\/td>/);
+  const mixedEditor = (await (await request(`/meals/${mixedMeal.id}/edit`, { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(mixedEditor, /<th scope="row">Total<\/th><td><\/td><td>0\.0 \(partial\)<\/td><td>2\.0<\/td><td>0\.0 \(partial\)<\/td><td>0\.0<\/td>/);
+  const zeroPlanResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Zero quantity plan", meals: [{ mealId: mixedMeal.id, quantity: 2 }],
+  } });
+  assert.equal(zeroPlanResponse.status, 201);
+  const zeroPlan = await zeroPlanResponse.json();
+  const planCards = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(card(planCards, "Zero quantity plan"), /<dt>Fat \(g\)<\/dt><dd>0\.0<\/dd>/);
+  assert.equal((await request(`/api/meal-plans/${zeroPlan.id}`, { cookie, method: "DELETE" })).status, 204);
+  for (const testMeal of [zeroMeal, mixedMeal, partialMeal, missingMeal]) {
+    assert.equal((await request(`/api/meals/${testMeal.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
+
   const customPath = "/api/custom-foods";
   const customInput = { name: "Test custom bread", amount: 2, unit: "slice", nutrients: [{ id: 1003, value: 6 }, { id: 1004, value: 0 }] };
   assert.equal((await request(customPath, { body: customInput })).status, 401);

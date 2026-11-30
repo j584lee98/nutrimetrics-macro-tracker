@@ -10,6 +10,7 @@ export function formatNumber(value: number): string {
 }
 
 export function entryValue(entry: BuilderEntry, nutrientId: number): number | null {
+  if (entry.quantity === 0) return 0;
   const nutrient = entry.food.nutrients.find((item) => item.id === nutrientId);
   return nutrient ? nutrient.value * entry.quantity * entry.basisPerUnit / 100 : null;
 }

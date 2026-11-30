@@ -7,7 +7,7 @@ import { DecimalInput } from "@/app/components/decimal-input";
 import { useUnsavedChanges } from "@/app/components/use-unsaved-changes";
 import { requestJson } from "@/lib/client-request";
 import { type BuilderEntry, type BuilderFood, type BuilderMeal, type NutrientColumn } from "@/lib/meal-builder";
-import { formatNumber } from "@/lib/nutrition-totals";
+import { entryValue, formatNumber } from "@/lib/nutrition-totals";
 import type { FoodType } from "@/lib/food-types";
 
 type DraftEntry = {
@@ -29,12 +29,11 @@ function draftFromEntry(entry: BuilderEntry): DraftEntry {
 }
 
 function scaledValue(entry: DraftEntry, nutrientId: number): number | null {
-  const nutrient = entry.food.nutrients.find((item) => item.id === nutrientId);
   const quantity = Number(entry.quantity);
   const conversion = Number(entry.basisPerUnit);
-  if (!nutrient || !entry.basis || !entry.unitLabel.trim() || !entry.quantity.trim() || !Number.isFinite(quantity) || quantity < 0 ||
+  if (!entry.basis || !entry.unitLabel.trim() || !entry.quantity.trim() || !Number.isFinite(quantity) || quantity < 0 ||
       !Number.isFinite(conversion) || conversion <= 0) return null;
-  return nutrient.value * quantity * conversion / 100;
+  return entryValue({ ...entry, quantity, basisPerUnit: conversion, basis: entry.basis }, nutrientId);
 }
 
 function format(value: number) {
