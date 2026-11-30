@@ -7,7 +7,7 @@ import { DecimalInput } from "@/app/components/decimal-input";
 import { requestJson } from "@/lib/client-request";
 import { isLogSnapshot, parseGoals, validLogDate, type DailyGoals, type LogItem } from "@/lib/daily-log";
 import { defaultNutrients, type BuilderFood } from "@/lib/meal-builder";
-import { displayTotal, formatNumber, planTotal } from "@/lib/nutrition-totals";
+import { displayTotal, formatNumber, planTotal, scaledMealTotal } from "@/lib/nutrition-totals";
 import type { FoodType } from "@/lib/food-types";
 
 function localDate() {
@@ -202,9 +202,19 @@ export function DailyTracker({ meals, initialFoodTypes }: {
           <div><strong>{snapshot.meal.name}</strong><span>{snapshot.kind === "meal"
             ? `${formatNumber(snapshot.servings)} servings`
             : `${formatNumber(snapshot.meal.entries[0].quantity)} ${snapshot.meal.entries[0].unitLabel}`}</span>
-            {snapshot.kind === "meal" && <details><summary>Foods in this snapshot</summary>
-              <ul>{snapshot.meal.entries.map((entry) => <li key={entry.key}>{entry.food.name}: {formatNumber(entry.quantity)} {entry.unitLabel} per serving</li>)}</ul>
-            </details>}
+            <details className="daily-snapshot"><summary>View snapshot details</summary>
+              <p className="nutrient-note">{snapshot.kind === "meal" ? "Food amounts per meal serving:" : "Food amount and conversion:"}</p>
+              <ul>{snapshot.meal.entries.map((entry) => <li key={entry.key}>
+                {entry.food.name}: {formatNumber(entry.quantity)} {entry.unitLabel} ({formatNumber(entry.basisPerUnit)} {entry.basis === "unit" ? entry.food.defaultUnit : entry.basis} per unit)
+              </li>)}</ul>
+              <p className="nutrient-note">Nutrients for this logged {snapshot.kind}{snapshot.kind === "meal" ? ", including servings" : ""}:</p>
+              <div className="table-scroll nutrient-table"><table>
+                <thead><tr><th scope="col">Nutrient</th><th scope="col">Amount</th></tr></thead>
+                <tbody>{defaultNutrients.map(({ id: nutrientId, name, unit }) => <tr key={nutrientId}>
+                  <th scope="row">{name} ({unit})</th><td>{displayTotal(scaledMealTotal(snapshot.meal, snapshot.servings, nutrientId))}</td>
+                </tr>)}</tbody>
+              </table></div>
+            </details>
           </div>
           <button type="button" className="text-button" disabled={busy} onClick={() => void mutate(`/api/daily-log/${encodeURIComponent(id)}`, "DELETE")} aria-label={`Remove ${snapshot.meal.name} from log`}>Remove</button>
         </li>)}</ul>

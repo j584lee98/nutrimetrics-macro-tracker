@@ -85,6 +85,9 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .search-panel { max-width: 900px; margin: 0 auto; padding: 38px; border: 1px solid var(--line); border-radius: 12px; background: white; }
 .daily-tracker h3 { margin: 24px 0 8px; font-size: 15px; }
 .daily-section { padding-top: 8px; margin-top: 24px; border-top: 1px solid var(--line); }
+.daily-snapshot { flex-basis: 100%; }
+.daily-snapshot summary { color: var(--green); cursor: pointer; font-weight: 700; }
+.daily-snapshot ul { padding-left: 20px; }
 .daily-date, .daily-inputs label { display: grid; gap: 8px; font-size: 13px; font-weight: 700; }
 .daily-date { max-width: 220px; margin: 20px 0; }
 .daily-inputs { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
