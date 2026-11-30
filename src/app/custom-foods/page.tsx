@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppNav } from "@/app/components/app-nav";
@@ -24,7 +23,8 @@ export default async function CustomFoodsPage() {
       <div className="lookup-heading"><h1>Custom foods</h1></div>
       <section className="search-panel" aria-label="Custom foods">
         <p className="search-intro">Create your own food or start with an existing food. Modified foods are saved as separate copies, so existing meals stay unchanged.</p>
-        <Link href="/custom-foods/new" className="button button-small">Create custom food</Link>
+        {/* Builder entry must be a document navigation for its leave-page warning. */}
+        <a href="/custom-foods/new" className="button button-small">Create custom food</a>
         {foods.length === 0 && <p className="planner-empty">You don&apos;t have any custom foods yet.</p>}
         {foods.map((food) => {
           const item = toBuilderFood(food);
@@ -41,7 +41,7 @@ export default async function CustomFoodsPage() {
                 })}</tr></tbody>
               </table>
             </div> : <p className="nutrient-note">No nutrients selected in Options.</p>}
-            <Link className="button button-secondary button-small" href={`/custom-foods/${encodeURIComponent(food.id)}/copy`}>Create modified copy<span className="visually-hidden"> of {food.name}</span></Link>
+            <a className="button button-secondary button-small" href={`/custom-foods/${encodeURIComponent(food.id)}/copy`}>Create modified copy<span className="visually-hidden"> of {food.name}</span></a>
           </article>
           );
         })}

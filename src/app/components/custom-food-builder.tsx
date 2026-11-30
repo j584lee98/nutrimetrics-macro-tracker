@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { FoodPicker } from "@/app/components/food-picker";
 import { DecimalInput } from "@/app/components/decimal-input";
+import { useUnsavedChanges } from "@/app/components/use-unsaved-changes";
 import { requestJson } from "@/lib/client-request";
 import type { BuilderFood, NutrientColumn } from "@/lib/meal-builder";
 import type { FoodType } from "@/lib/food-types";
@@ -17,16 +17,23 @@ function sourceValues(food?: BuilderFood) {
   ]));
 }
 
+function snapshot(name: string, amount: string, unit: string, values: Record<number, string>) {
+  return JSON.stringify({ name, amount, unit, values: Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== ""),
+  ) });
+}
+
 export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
   groups: Groups;
   initialFoodTypes: FoodType[];
   initialFood?: BuilderFood;
 }) {
-  const router = useRouter();
   const [name, setName] = useState(initialFood?.name ?? "");
   const [amount, setAmount] = useState(String(initialFood?.defaultAmount ?? 100));
   const [unit, setUnit] = useState(initialFood?.defaultUnit ?? (initialFood?.basis === "ml" ? "ml" : "g"));
   const [values, setValues] = useState<Record<number, string>>(() => sourceValues(initialFood));
+  const [initial] = useState(() => snapshot(name, amount, unit, values));
+  const allowNavigation = useUnsavedChanges(snapshot(name, amount, unit, values) !== initial);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [sourceNote, setSourceNote] = useState("");
@@ -63,8 +70,8 @@ export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, amount: Number(amount), unit, nutrients }),
       });
-      router.push("/custom-foods");
-      router.refresh();
+      allowNavigation();
+      window.location.replace("/custom-foods");
     } catch (cause) {
       console.error("Could not save custom food", cause);
       setError(cause instanceof Error ? cause.message : "Could not save the food.");
@@ -74,6 +81,7 @@ export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
 
   return (
     <form className="builder-panel" onSubmit={save}>
+      <fieldset className="builder-fields" disabled={saving}>
       <p className="eyebrow">CUSTOM FOOD</p>
       <h1>{initialFood ? "Create a modified copy." : "Create a food."}</h1>
       <p className="nutrient-note">Search for a starting point or enter a new food. Saving creates a private food and never changes the original.</p>
@@ -101,6 +109,7 @@ export function CustomFoodBuilder({ groups, initialFoodTypes, initialFood }: {
       </div>
       {error && <p className="form-error search-message" role="alert">{error}</p>}
       <div className="builder-actions"><button className="button" disabled={saving}>{saving ? "Saving..." : "Save custom food"}</button></div>
+      </fieldset>
     </form>
   );
 }

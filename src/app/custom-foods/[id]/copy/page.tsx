@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { AppNav } from "@/app/components/app-nav";
@@ -18,8 +17,8 @@ export default async function CopyCustomFoodPage({ params }: { params: Promise<{
   const foodTypes = await getFoodTypePreferences(session.user.id);
   return (
     <main className="auth-page builder-page">
-      <AppNav current="custom-foods" />
-      <Link href="/custom-foods" className="back-link builder-back-link">← Back to custom foods</Link>
+      <AppNav current="custom-foods" documentNavigation />
+      <a href="/custom-foods" className="back-link builder-back-link">← Back to custom foods</a>
       <CustomFoodBuilder groups={nutrientGroups} initialFoodTypes={foodTypes} initialFood={toBuilderFood(food)} />
     </main>
   );
