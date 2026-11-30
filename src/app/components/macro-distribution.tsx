@@ -11,7 +11,8 @@ export function MacroDistribution({ meals }: { meals: PlanMeal[] }) {
   const values = macros.map((macro) => ({ ...macro, grams: planTotal(meals, macro.id) }));
   const complete = values.every(({ grams }) => grams !== null && !grams.partial);
   const totalCalories = values.reduce((sum, { grams, factor }) => sum + (grams?.value ?? 0) * factor, 0);
-  const showChart = complete && totalCalories > 0;
+  const overflow = !Number.isFinite(totalCalories);
+  const showChart = complete && !overflow && totalCalories > 0;
   const carbEnd = showChart ? (values[0].grams?.value ?? 0) * values[0].factor / totalCalories * 100 : 0;
   const proteinEnd = showChart ? carbEnd + (values[1].grams?.value ?? 0) * values[1].factor / totalCalories * 100 : 0;
 
@@ -20,7 +21,8 @@ export function MacroDistribution({ meals }: { meals: PlanMeal[] }) {
       <h3>Macro calorie distribution</h3>
       <p className="nutrient-note">Estimated from carbohydrates and protein at 4 kcal/g and fat at 9 kcal/g. These estimates can differ from reported calories.</p>
       {!complete && <p className="nutrient-note">Chart and percentages are unavailable because one or more macro values are missing or partial.</p>}
-      {complete && !showChart && <p className="nutrient-note">No macro calories to display.</p>}
+      {overflow && <p className="nutrient-note">Chart and percentages are unavailable because estimated calories exceed numeric limits.</p>}
+      {complete && !overflow && !showChart && <p className="nutrient-note">No macro calories to display.</p>}
       <div className="macro-distribution-content">
         {showChart && <div className="macro-pie" aria-hidden="true" style={{
           background: `conic-gradient(${values[0].color} 0% ${carbEnd}%, ${values[1].color} ${carbEnd}% ${proteinEnd}%, ${values[2].color} ${proteinEnd}% 100%)`,

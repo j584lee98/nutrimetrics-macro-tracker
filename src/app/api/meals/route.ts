@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { apiError, checkMutationOrigin, getUserId, readJson } from "@/lib/meal-plan-api";
-import { entriesAreAccessible, mealNameExists, parseMealInput } from "@/lib/meal-input";
+import { createMealEntries, entriesAreAccessible, mealNameExists, parseMealInput } from "@/lib/meal-input";
 
 export async function GET(request: Request) {
   const userId = await getUserId(request);
@@ -25,13 +25,14 @@ export async function POST(request: Request) {
     const result = await db.$transaction(async (tx) => {
       if (await mealNameExists(tx, userId, input.nameKey)) return "duplicate-name";
       if (!(await entriesAreAccessible(tx, userId, input.entries))) return "invalid-food";
-      return tx.meal.create({
+      const meal = await tx.meal.create({
         data: {
           name: input.name, nameKey: input.nameKey, userId,
-          entries: { create: input.entries.map((entry, position) => ({ ...entry, position })) },
         },
         select: { id: true, name: true },
       });
+      await createMealEntries(tx, meal.id, input.entries);
+      return meal;
     });
     if (result === "duplicate-name") return apiError("A meal with that name already exists.", 409);
     if (result === "invalid-food") return apiError("A food or its nutrient basis is unavailable.", 400);

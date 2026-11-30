@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { apiError, checkMutationOrigin, getUserId, readJson } from "@/lib/meal-plan-api";
-import { entriesAreAccessible, mealNameExists, parseMealInput } from "@/lib/meal-input";
+import { createMealEntries, entriesAreAccessible, mealNameExists, parseMealInput } from "@/lib/meal-input";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const originError = checkMutationOrigin(request);
@@ -19,9 +19,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       if (!(await entriesAreAccessible(tx, userId, input.entries))) return "invalid-food";
       await tx.meal.update({ where: { id, userId }, data: { name: input.name, nameKey: input.nameKey } });
       await tx.mealEntry.deleteMany({ where: { mealId: id } });
-      if (input.entries.length) await tx.mealEntry.createMany({
-        data: input.entries.map((entry, position) => ({ ...entry, mealId: id, position })),
-      });
+      await createMealEntries(tx, id, input.entries);
       return "saved";
     });
     if (result === "not-found") return apiError("Meal not found.", 404);

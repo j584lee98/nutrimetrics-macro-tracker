@@ -347,6 +347,72 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     assert.equal((await request(`/api/meals/${testMeal.id}`, { cookie, method: "DELETE" })).status, 204);
   }
 
+  const maxAmount = Number.MAX_VALUE;
+  const extremeEntry = { ...appleEntry, quantity: maxAmount, basisPerUnit: 1 };
+  const finiteExtreme = await createTestMeal("Finite extreme", [extremeEntry]);
+  const overflowingEntry = await createTestMeal("Overflowing entry", [{ ...extremeEntry, basisPerUnit: 100 }, zeroDrink]);
+  const overflowingPartial = await createTestMeal("Overflowing partial", [
+    { ...extremeEntry, basisPerUnit: 1000 }, { ...zeroDrink, quantity: 100 },
+  ]);
+  const halfMaxEntry = { ...extremeEntry, quantity: maxAmount / 2, basisPerUnit: 100 };
+  const overflowingSum = await createTestMeal("Overflowing sum", [halfMaxEntry, halfMaxEntry]);
+  const preciseAmounts = async (mealId) => (await prisma.$queryRaw`SELECT "quantity", "basisPerUnit" FROM "MealEntry" WHERE "mealId" = ${mealId}`)[0];
+  const savedExtreme = await preciseAmounts(finiteExtreme.id);
+  assert.equal(savedExtreme.quantity, maxAmount);
+  const preciseEntry = { ...appleEntry, quantity: 1.2345678901234567, basisPerUnit: maxAmount };
+  const precisionMeal = await createTestMeal("Precision meal", [preciseEntry]);
+  let savedPrecision = await preciseAmounts(precisionMeal.id);
+  assert.equal(savedPrecision.quantity, preciseEntry.quantity);
+  assert.equal(savedPrecision.basisPerUnit, maxAmount);
+  const updatedPrecision = { ...preciseEntry, quantity: Number.MIN_VALUE, basisPerUnit: 1.2345678901234567 };
+  assert.equal((await request(`/api/meals/${precisionMeal.id}`, { cookie, method: "PUT", body: { name: "Precision meal", entries: [updatedPrecision] } })).status, 200);
+  savedPrecision = await preciseAmounts(precisionMeal.id);
+  assert.equal(savedPrecision.quantity, updatedPrecision.quantity);
+  assert.equal(savedPrecision.basisPerUnit, updatedPrecision.basisPerUnit);
+  const extremeHtml = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
+  const finiteProtein = card(extremeHtml, "Finite extreme").match(/<dt>Protein \(g\)<\/dt><dd>([^<]+)<\/dd>/)?.[1];
+  assert.ok(finiteProtein);
+  assert.ok(Math.abs(Number(finiteProtein.replaceAll(",", "")) / (maxAmount / 50) - 1) < 1e-14);
+  assert.match(card(extremeHtml, "Overflowing entry"), /<dt>Protein \(g\)<\/dt><dd>Too large to calculate<\/dd>/);
+  assert.match(card(extremeHtml, "Overflowing entry"), /<dt>Fat \(g\)<\/dt><dd>0\.0<\/dd>/);
+  assert.match(card(extremeHtml, "Overflowing sum"), /<dt>Protein \(g\)<\/dt><dd>Too large to calculate<\/dd>/);
+  assert.equal((await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [1109] } })).status, 200);
+  const partialExtremeHtml = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(card(partialExtremeHtml, "Overflowing partial"), /Too large to calculate \(partial\)/);
+  assert.equal((await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [1008, 1003, 1005, 1004] } })).status, 200);
+  const extremeEditor = (await (await request(`/meals/${overflowingEntry.id}/edit`, { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(extremeEditor, /Too large to calculate/);
+  assert.doesNotMatch(extremeEditor, /Infinity|NaN/);
+  const halfPlanResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Scaled extreme plan", meals: [{ mealId: overflowingSum.id, quantity: 0.5 }],
+  } });
+  assert.equal(halfPlanResponse.status, 201);
+  const halfPlan = await halfPlanResponse.json();
+  const extremePlanHtml = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
+  const scaledProtein = card(extremePlanHtml, "Scaled extreme plan").match(/<dt>Protein \(g\)<\/dt><dd>([^<]+)<\/dd>/)?.[1];
+  assert.ok(scaledProtein);
+  assert.ok(Math.abs(Number(scaledProtein.replaceAll(",", "")) / maxAmount - 1) < 1e-14);
+  const scalingResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Overflow scaling plan", meals: [{ mealId: finiteExtreme.id, quantity: 1000 }],
+  } });
+  assert.equal(scalingResponse.status, 201);
+  const scalingPlan = await scalingResponse.json();
+  const scalingHtml = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(card(scalingHtml, "Overflow scaling plan"), /<dt>Protein \(g\)<\/dt><dd>Too large to calculate<\/dd>/);
+  const sumPlanResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Overflow sum plan", meals: [{ mealId: overflowingSum.id, quantity: 0.5 }, { mealId: finiteExtreme.id, quantity: 1 }],
+  } });
+  assert.equal(sumPlanResponse.status, 201);
+  const sumPlan = await sumPlanResponse.json();
+  const sumPlanHtml = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(card(sumPlanHtml, "Overflow sum plan"), /<dt>Protein \(g\)<\/dt><dd>Too large to calculate<\/dd>/);
+  for (const plan of [halfPlan, scalingPlan, sumPlan]) {
+    assert.equal((await request(`/api/meal-plans/${plan.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
+  for (const meal of [finiteExtreme, overflowingEntry, overflowingPartial, overflowingSum, precisionMeal]) {
+    assert.equal((await request(`/api/meals/${meal.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
+
   const customPath = "/api/custom-foods";
   const customInput = { name: "Test custom bread", amount: 2, unit: "slice", nutrients: [{ id: 1003, value: 6 }, { id: 1004, value: 0 }] };
   assert.equal((await request(customPath, { body: customInput })).status, 401);
@@ -413,6 +479,13 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   } });
   assert.equal(macroFoodResponse.status, 201);
   const macroFood = await macroFoodResponse.json();
+  const extremeMacroMeal = await createTestMeal("Extreme macro meal", [
+    { foodId: macroFood.id, quantity: maxAmount, unitLabel: "g", basisPerUnit: 1, basis: "g" },
+  ]);
+  const extremeMacroHtml = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(card(extremeMacroHtml, "Extreme macro meal"), /Chart and percentages are unavailable because estimated calories exceed numeric limits/);
+  assert.doesNotMatch(card(extremeMacroHtml, "Extreme macro meal"), /class="macro-pie"|Infinity|NaN/);
+  assert.equal((await request(`/api/meals/${extremeMacroMeal.id}`, { cookie, method: "DELETE" })).status, 204);
   const macroMealResponse = await request(mealsPath, { cookie, body: {
     name: "Macro meal", entries: [{ foodId: macroFood.id, quantity: 100, unitLabel: "g", basisPerUnit: 1, basis: "g" }],
   } });

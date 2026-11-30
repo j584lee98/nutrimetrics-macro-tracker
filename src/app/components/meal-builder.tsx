@@ -7,7 +7,7 @@ import { DecimalInput } from "@/app/components/decimal-input";
 import { useUnsavedChanges } from "@/app/components/use-unsaved-changes";
 import { requestJson } from "@/lib/client-request";
 import { type BuilderEntry, type BuilderFood, type BuilderMeal, type NutrientColumn } from "@/lib/meal-builder";
-import { entryValue, formatNumber } from "@/lib/nutrition-totals";
+import { displayTotal, entryValue, multiplyDivide, sumValues } from "@/lib/nutrition-totals";
 import type { FoodType } from "@/lib/food-types";
 
 type DraftEntry = {
@@ -36,10 +36,6 @@ function scaledValue(entry: DraftEntry, nutrientId: number): number | null {
   return entryValue({ ...entry, quantity, basisPerUnit: conversion, basis: entry.basis }, nutrientId);
 }
 
-function format(value: number) {
-  return formatNumber(value);
-}
-
 function snapshot(name: string, entries: DraftEntry[]) {
   return JSON.stringify({ name, entries: entries.map(({ food, quantity, unitLabel, basisPerUnit, basis }) =>
     ({ foodId: food.id, quantity, unitLabel, basisPerUnit, basis })) });
@@ -66,7 +62,13 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
     const amount = portion?.amount ?? 1;
     const quantity = Number(entry.quantity);
     const oldConversion = Number(entry.basisPerUnit);
-    const equivalent = quantity >= 0 && oldConversion > 0 ? quantity * oldConversion / amount : quantity;
+    const equivalent = quantity >= 0 && oldConversion > 0 ? multiplyDivide([quantity, oldConversion], amount) : quantity;
+    if (entry.quantity.trim() && Number.isFinite(quantity) && quantity > 0 && Number.isFinite(oldConversion) && oldConversion > 0 &&
+        (!Number.isFinite(equivalent) || equivalent === 0)) {
+      setError("Cannot convert this amount to the selected unit without exceeding numeric limits. The amount and unit were not changed.");
+      return;
+    }
+    setError("");
     update(entry.key, {
       choice,
       unitLabel: portion?.label ?? (entry.basis === "unit" ? entry.food.defaultUnit ?? "" : entry.basis),
@@ -125,7 +127,7 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
       <label className="builder-name">Meal name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required placeholder="e.g. Breakfast bowl" /></label>
       <FoodPicker onAdd={addFood} initialFoodTypes={initialFoodTypes} />
       <CustomFoodPicker onAdd={addFood} />
-      <p className="nutrient-note">Values are estimates based on USDA or custom data. A dash means unavailable; totals marked partial exclude unavailable values. Check USDA details for less-than values and unusual food bases.</p>
+      <p className="nutrient-note">Values are estimates based on USDA or custom data. A dash means unavailable; totals marked partial exclude unavailable values. Values too large to calculate exceed numeric limits. Check USDA details for less-than values and unusual food bases.</p>
       {entries.length === 0 ? <p className="planner-empty">Search above to add foods to this meal.</p> : (
         <div className="table-scroll builder-table">
           <table>
@@ -166,7 +168,7 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
                   </td>
                   {columns.map((column) => {
                     const value = scaledValue(entry, column.id);
-                    return <td key={column.id}>{value === null ? "—" : format(value)}</td>;
+                    return <td key={column.id}>{displayTotal(value === null ? null : { value, partial: false })}</td>;
                   })}
                   <td><button className="text-button" type="button" onClick={() => setEntries((current) => current.filter((item) => item.key !== entry.key))} aria-label={`Remove ${entry.food.name}`}>Remove</button></td>
                 </tr>
@@ -174,8 +176,7 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
             </tbody>
             <tfoot><tr><th scope="row">Total</th><td></td>{columns.map((column) => {
               const values = entries.map((entry) => scaledValue(entry, column.id));
-              const available = values.filter((value): value is number => value !== null);
-              return <td key={column.id}>{available.length ? `${format(available.reduce((sum, value) => sum + value, 0))}${available.length < values.length ? " (partial)" : ""}` : "—"}</td>;
+              return <td key={column.id}>{displayTotal(sumValues(values))}</td>;
             })}<td></td></tr></tfoot>
           </table>
         </div>

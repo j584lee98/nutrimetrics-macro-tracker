@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import type { BuilderFood, BuilderMeal } from "@/lib/meal-builder";
+import { db } from "@/lib/db";
 
 export const foodInclude = {
   nutrients: { include: { nutrient: true } },
@@ -47,16 +48,29 @@ export const mealInclude = {
 
 type MealWithFoods = Prisma.MealGetPayload<{ include: typeof mealInclude }>;
 
-export function toBuilderMeal(meal: MealWithFoods, userId: string): BuilderMeal {
+export async function getMealEntryAmounts(userId: string) {
+  // Prisma model reads round SQLite floats; raw reads retain their exact binary values.
+  const entries = await db.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>`
+    SELECT "MealEntry"."id", "MealEntry"."quantity", "MealEntry"."basisPerUnit"
+    FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
+    WHERE "Meal"."userId" = ${userId}
+  `;
+  return new Map(entries.map((entry) => [entry.id, entry]));
+}
+
+export function toBuilderMeal(meal: MealWithFoods, userId: string, amounts: Awaited<ReturnType<typeof getMealEntryAmounts>>): BuilderMeal {
   return {
     id: meal.id,
     name: meal.name,
     entries: meal.entries.map((entry) => {
       if (entry.food.ownerId && entry.food.ownerId !== userId) throw new Error("Meal contains an inaccessible food.");
       if (entry.basis !== "g" && entry.basis !== "ml" && entry.basis !== "unit") throw new Error("Meal contains an invalid nutrient basis.");
+      const amount = amounts.get(entry.id);
+      if (!amount || !Number.isFinite(amount.quantity) || amount.quantity < 0 ||
+          !Number.isFinite(amount.basisPerUnit) || amount.basisPerUnit <= 0) throw new Error("Meal contains an invalid stored amount.");
       return {
-        key: entry.id, food: toBuilderFood(entry.food), quantity: entry.quantity,
-        unitLabel: entry.unitLabel, basisPerUnit: entry.basisPerUnit, basis: entry.basis,
+        key: entry.id, food: toBuilderFood(entry.food), quantity: amount.quantity,
+        unitLabel: entry.unitLabel, basisPerUnit: amount.basisPerUnit, basis: entry.basis,
       };
     }),
   };

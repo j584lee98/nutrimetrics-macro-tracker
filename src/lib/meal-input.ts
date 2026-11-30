@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { isRecord, mealNameKey, validName } from "@/lib/meal-plan-api";
 
 type EntryInput = {
@@ -45,6 +45,22 @@ export async function entriesAreAccessible(tx: Prisma.TransactionClient, userId:
     const food = foods.find((item) => item.id === entry.foodId);
     return food && (food.nutrientBasis === entry.basis || (food.nutrientBasis === "unknown" && entry.basis !== "unit"));
   });
+}
+
+export async function createMealEntries(tx: Prisma.TransactionClient, mealId: string, entries: EntryInput[]) {
+  if (!entries.length) return;
+  await tx.mealEntry.createMany({
+    data: entries.map((entry, position) => ({ ...entry, quantity: 0, basisPerUnit: 1, mealId, position })),
+  });
+  // Prisma's SQLite float binding rounds some finite numbers and can turn the largest into infinity.
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "MealEntry"
+    SET "quantity" = CAST(CASE "position" ${Prisma.join(entries.map((entry, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(entry.quantity)}`), " ")} END AS REAL),
+        "basisPerUnit" = CAST(CASE "position" ${Prisma.join(entries.map((entry, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(entry.basisPerUnit)}`), " ")} END AS REAL)
+    WHERE "mealId" = ${mealId}
+  `);
 }
 
 export async function mealNameExists(tx: Prisma.TransactionClient, userId: string, nameKey: string, exceptId?: string) {

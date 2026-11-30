@@ -7,7 +7,7 @@ import { MacroDistribution } from "@/app/components/macro-distribution";
 import { NutrientBreakdown } from "@/app/components/nutrient-breakdown";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { mealInclude, toBuilderMeal } from "@/lib/builder-food";
+import { getMealEntryAmounts, mealInclude, toBuilderMeal } from "@/lib/builder-food";
 import { getNutrientPreferences } from "@/lib/nutrient-preferences";
 
 export default async function MealsPage() {
@@ -19,6 +19,7 @@ export default async function MealsPage() {
     include: { ...mealInclude, _count: { select: { plans: true } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
+  const amounts = await getMealEntryAmounts(session.user.id);
   return (
     <main className="auth-page">
       <AppNav current="meals" />
@@ -30,7 +31,7 @@ export default async function MealsPage() {
         <p className="nutrient-note">Values are estimates. A dash means unavailable; partial totals exclude missing values.</p>
         {meals.length === 0 && <p className="planner-empty">You don&apos;t have any meals yet.</p>}
         {meals.map((meal) => {
-          const builderMeal = toBuilderMeal(meal, session.user.id);
+          const builderMeal = toBuilderMeal(meal, session.user.id, amounts);
           return (
           <article className="plan-card" key={meal.id}>
             <div className="plan-heading">

@@ -45,7 +45,7 @@ Back up existing databases before migrating. The earlier meal-builder migration 
 
 The plan-serving migration assigns one serving to each existing plan meal.
 
-Meal food amounts accept any finite non-negative value, including zero. A zero-amount food contributes zero even when its nutrient data is missing. Values are displayed to one decimal place when not being edited; calculations and saved amounts retain their entered precision.
+Meal food amounts accept any finite non-negative value, including zero. A zero-amount food contributes zero even when its nutrient data is missing. Values are displayed to one decimal place when not being edited; calculations and saved amounts retain their entered precision. Nutrient totals beyond the numeric range are labeled "Too large to calculate" rather than treated as missing. Unit conversions that cannot preserve a representable amount are rejected without changing the amount or unit.
 
 Meal, plan, and custom-food builders warn before leaving with unsaved changes. Successfully saving dismisses the warning.
 
