@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppNav } from "@/app/components/app-nav";
 import { DeleteItemButton } from "@/app/components/delete-item-button";
+import { LibraryPagination, LibrarySearch } from "@/app/components/library-navigation";
 import { MacroSummary } from "@/app/components/macro-summary";
 import { MacroDistribution } from "@/app/components/macro-distribution";
 import { NutrientBreakdown } from "@/app/components/nutrient-breakdown";
@@ -9,17 +10,28 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getMealEntryAmounts, mealInclude, toBuilderMeal } from "@/lib/builder-food";
 import { getNutrientPreferences } from "@/lib/nutrient-preferences";
+import { LIBRARY_PAGE_SIZE, libraryNameFilter, libraryUrl, parseLibraryParams, type LibraryParams } from "@/lib/library-navigation";
 
-export default async function MealsPage() {
+export default async function MealsPage({ searchParams }: { searchParams: Promise<LibraryParams> }) {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
-  const columns = await getNutrientPreferences(session.user.id);
-  const meals = await db.meal.findMany({
-    where: { userId: session.user.id },
+  const { query, page, error } = parseLibraryParams(await searchParams);
+  const where = { userId: session.user.id, AND: libraryNameFilter(query) };
+  const [columns, total] = await Promise.all([
+    getNutrientPreferences(session.user.id),
+    error ? 0 : db.meal.count({ where }),
+  ]);
+  if (!error && page > Math.max(1, Math.ceil(total / LIBRARY_PAGE_SIZE))) {
+    redirect(libraryUrl("/meals", query, Math.max(1, Math.ceil(total / LIBRARY_PAGE_SIZE))));
+  }
+  const meals = error ? [] : await db.meal.findMany({
+    where,
     include: { ...mealInclude, _count: { select: { plans: true } } },
     orderBy: [{ name: "asc" }, { id: "asc" }],
+    skip: (page - 1) * LIBRARY_PAGE_SIZE,
+    take: LIBRARY_PAGE_SIZE,
   });
-  const amounts = await getMealEntryAmounts(session.user.id);
+  const amounts = await getMealEntryAmounts(session.user.id, meals.map((meal) => meal.id));
   return (
     <main className="auth-page">
       <AppNav current="meals" />
@@ -29,7 +41,9 @@ export default async function MealsPage() {
         {/* Builder entry must be a document navigation for its leave-page warning. */}
         <a href="/meals/new" className="button button-small">Create meal</a>
         <p className="nutrient-note">Values are estimates. A dash means unavailable; partial totals exclude missing values.</p>
-        {meals.length === 0 && <p className="planner-empty">You don&apos;t have any meals yet.</p>}
+        <LibrarySearch path="/meals" label="meals" query={query} error={error} />
+        {!error && meals.length === 0 && <p className="planner-empty">{query ? "No meals match your search." : "You don't have any meals yet."}</p>}
+        {!error && <LibraryPagination path="/meals" label="meals" query={query} page={page} total={total} />}
         {meals.map((meal) => {
           const builderMeal = toBuilderMeal(meal, session.user.id, amounts);
           return (

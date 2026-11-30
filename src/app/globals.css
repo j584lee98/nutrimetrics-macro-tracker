@@ -98,6 +98,8 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .search-intro, .search-message, .search-summary, .source-note, .nutrient-note { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .search-form { display: flex; gap: 10px; margin-top: 24px; }
 .search-form > .food-search-input { flex: 1; min-width: 0; }
+.library-search > input { flex: 1; }
+.library-search + .form-error { margin-top: 12px; }
 .search-form input[type="search"] { width: 100%; min-width: 0; padding: 12px 48px 12px 12px; border: 1px solid #cbd6c9; border-radius: 6px; color: var(--ink); background: white; font: inherit; }
 .search-form input:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
 .search-message, .search-summary { margin: 24px 0 0; }

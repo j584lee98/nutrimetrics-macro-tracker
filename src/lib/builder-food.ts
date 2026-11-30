@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { BuilderFood, BuilderMeal } from "@/lib/meal-builder";
 import { db } from "@/lib/db";
 
@@ -48,13 +48,18 @@ export const mealInclude = {
 
 type MealWithFoods = Prisma.MealGetPayload<{ include: typeof mealInclude }>;
 
-export async function getMealEntryAmounts(userId: string) {
+export async function getMealEntryAmounts(userId: string, mealIds?: string[]) {
   // Prisma model reads round SQLite floats; raw reads retain their exact binary values.
-  const entries = await db.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>`
+  const ids = mealIds === undefined ? undefined : [...new Set(mealIds)];
+  const batches = ids === undefined ? [undefined] : Array.from(
+    { length: Math.ceil(ids.length / 400) },
+    (_, index) => ids.slice(index * 400, (index + 1) * 400),
+  );
+  const entries = (await Promise.all(batches.map((batch) => db.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>(Prisma.sql`
     SELECT "MealEntry"."id", "MealEntry"."quantity", "MealEntry"."basisPerUnit"
     FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
-    WHERE "Meal"."userId" = ${userId}
-  `;
+    WHERE "Meal"."userId" = ${userId} ${batch ? Prisma.sql`AND "MealEntry"."mealId" IN (${Prisma.join(batch)})` : Prisma.empty}
+  `)))).flat();
   return new Map(entries.map((entry) => [entry.id, entry]));
 }
 

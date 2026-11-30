@@ -184,6 +184,12 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   });
   assert.equal(secondSignup.status, 200);
   const secondCookie = cookieFrom(secondSignup);
+  for (const [path, label] of [["/meals", "meals"], ["/plans", "plans"], ["/custom-foods", "custom foods"]]) {
+    const emptyHtml = await (await request(path, { cookie })).text();
+    assert.ok(emptyHtml.includes(`You don&#x27;t have any ${label} yet.`));
+    const noMatches = await (await request(`${path}?q=missing`, { cookie })).text();
+    assert.ok(noMatches.includes(`No ${label} match your search.`));
+  }
   const typesPath = "/api/foods/preferences";
   const allTypes = ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"];
   assert.equal((await request(typesPath)).status, 401);
@@ -377,6 +383,68 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   savedPrecision = await preciseAmounts(precisionMeal.id);
   assert.equal(savedPrecision.quantity, updatedPrecision.quantity);
   assert.equal(savedPrecision.basisPerUnit, updatedPrecision.basisPerUnit);
+
+  const libraryOtherUser = await prisma.user.findUniqueOrThrow({ where: { email: "second@example.com" } });
+  const names = Array.from({ length: 21 }, (_, index) => `Library Check ${String(index).padStart(2, "0")}`);
+  await prisma.meal.createMany({ data: names.map((name, index) => ({
+    id: `library-meal-${index}`, name, nameKey: name.toLowerCase(), userId: cachedUser.id,
+  })) });
+  await prisma.food.createMany({ data: names.map((name, index) => ({
+    id: `library-food-${index}`, name, ownerId: cachedUser.id, nutrientBasis: "g", defaultAmount: 100, defaultUnit: "g",
+  })) });
+  await prisma.mealPlan.createMany({ data: names.map((name, index) => ({
+    id: `library-plan-${index}`, name, userId: cachedUser.id, createdAt: new Date(Date.UTC(2020, 0, index + 1)),
+  })) });
+  await prisma.meal.create({ data: { id: "library-private-meal", name: "Library Check Private", nameKey: "library check private", userId: libraryOtherUser.id } });
+  await prisma.food.create({ data: { id: "library-private-food", name: "Library Check Private", ownerId: libraryOtherUser.id } });
+  await prisma.mealPlan.create({ data: { id: "library-private-plan", name: "Library Check Private", userId: libraryOtherUser.id } });
+  await prisma.$executeRaw`
+    INSERT INTO "MealEntry" ("id", "mealId", "foodId", "quantity", "unitLabel", "basisPerUnit", "basis", "position")
+    SELECT 'library-precision-entry', 'library-meal-20', "foodId", "quantity", "unitLabel", "basisPerUnit", "basis", "position"
+    FROM "MealEntry" WHERE "mealId" = ${finiteExtreme.id}
+  `;
+  await prisma.mealPlanMeal.create({ data: { mealPlanId: "library-plan-0", mealId: "library-meal-20", userId: cachedUser.id } });
+  for (const [path, label, firstName, lastName, deletePath] of [
+    ["/plans", "plans", names[20], names[0], "/api/meal-plans/library-plan-0"],
+    ["/custom-foods", "custom foods", names[0], names[20], "/api/custom-foods/library-food-20"],
+    ["/meals", "meals", names[0], names[20], "/api/meals/library-meal-20"],
+  ]) {
+    const query = "?q=CHECK%20library";
+    const first = (await (await request(`${path}${query}`, { cookie })).text()).replaceAll("<!-- -->", "");
+    assert.equal((first.match(/<article class="plan-card"/g) ?? []).length, 20);
+    assert.ok(first.includes(`Showing 1–20 of 21 ${label}.`));
+    assert.ok(first.includes(`<h2>${firstName}</h2>`));
+    assert.ok(!first.includes(`<h2>${lastName}</h2>`));
+    assert.ok(first.includes(`href="${path}?q=CHECK+library&amp;page=2"`));
+    assert.ok(!first.includes("Library Check Private"));
+    const last = (await (await request(`${path}${query}&page=2`, { cookie })).text()).replaceAll("<!-- -->", "");
+    assert.equal((last.match(/<article class="plan-card"/g) ?? []).length, 1);
+    assert.ok(last.includes(`<h2>${lastName}</h2>`));
+    assert.ok(last.includes(`href="${path}?q=CHECK+library"`));
+    if (path !== "/custom-foods") {
+      const protein = card(last, lastName).match(/<dt>Protein \(g\)<\/dt><dd>([^<]+)<\/dd>/)?.[1];
+      assert.ok(protein && Math.abs(Number(protein.replaceAll(",", "")) / (maxAmount / 50) - 1) < 1e-14);
+    }
+    const other = await (await request(`${path}${query}`, { cookie: secondCookie })).text();
+    assert.ok(other.includes("<h2>Library Check Private</h2>"));
+    assert.ok(!other.includes(`<h2>${firstName}</h2>`));
+    for (const invalid of ["?page=0", "?page=1.5", "?page=999999999999999999999", "?q=a&q=b", `?q=${"a".repeat(101)}`]) {
+      const html = await (await request(`${path}${invalid}`, { cookie })).text();
+      assert.match(html, /role="alert"/);
+      assert.ok(!html.includes("<article class=\"plan-card\""));
+    }
+    const outOfRange = await request(`${path}${query}&page=999999999`, { cookie });
+    assert.ok((await outOfRange.text()).includes(`<h2>${lastName}</h2>`));
+    assert.equal((await request(deletePath, { cookie, method: "DELETE" })).status, 204);
+    const afterDelete = await request(`${path}${query}&page=2`, { cookie });
+    const afterDeleteHtml = await afterDelete.text();
+    assert.ok(afterDeleteHtml.includes(`Showing 1<!-- -->–<!-- -->20<!-- --> of <!-- -->20<!-- --> ${label}.`) ||
+      afterDeleteHtml.replaceAll("<!-- -->", "").includes(`Showing 1–20 of 20 ${label}.`));
+    assert.ok(!afterDeleteHtml.includes("<h2>Library Check Private</h2>"));
+  }
+  await prisma.mealPlan.deleteMany({ where: { id: { startsWith: "library-" } } });
+  await prisma.meal.deleteMany({ where: { id: { startsWith: "library-" } } });
+  await prisma.food.deleteMany({ where: { id: { startsWith: "library-" } } });
   const extremeHtml = (await (await request("/meals", { cookie })).text()).replaceAll("<!-- -->", "");
   const finiteProtein = card(extremeHtml, "Finite extreme").match(/<dt>Protein \(g\)<\/dt><dd>([^<]+)<\/dd>/)?.[1];
   assert.ok(finiteProtein);
