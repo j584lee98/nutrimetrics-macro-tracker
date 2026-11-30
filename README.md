@@ -68,6 +68,8 @@ Search also shows your previously imported USDA foods separately from live resul
 | `npm run start` | Start the production build. |
 | `npm run typecheck` | Check TypeScript. |
 | `npm run test:auth` | Run integration tests after building, using a temporary database and mock USDA data. |
+| `npx playwright install chromium` | Install Chromium for browser tests. |
+| `npm run test:browser` | Run browser tests for meal editing and display rounding, unsaved-change warnings, and USDA DNS errors against a temporary database and mock service (requires a production build). |
 | `npm run db:generate` | Generate the Prisma client. |
 | `npm run db:migrate` | Run development migrations. |
 | `npm run db:studio` | Open Prisma Studio. |
