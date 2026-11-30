@@ -41,11 +41,12 @@ function snapshot(name: string, entries: DraftEntry[]) {
     ({ foodId: food.id, quantity, unitLabel, basisPerUnit, basis })) });
 }
 
-export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: BuilderMeal; columns: NutrientColumn[]; initialFoodTypes: FoodType[] }) {
-  const [name, setName] = useState(meal?.name ?? "");
+export function MealBuilder({ meal, copyName, columns, initialFoodTypes }: { meal?: BuilderMeal; copyName?: string; columns: NutrientColumn[]; initialFoodTypes: FoodType[] }) {
+  const isCopy = copyName !== undefined;
+  const [name, setName] = useState(copyName ?? meal?.name ?? "");
   const [entries, setEntries] = useState<DraftEntry[]>(() => meal?.entries.map(draftFromEntry) ?? []);
   const [initial] = useState(() => snapshot(name, entries));
-  const allowNavigation = useUnsavedChanges(snapshot(name, entries) !== initial);
+  const allowNavigation = useUnsavedChanges(isCopy || snapshot(name, entries) !== initial);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -103,9 +104,10 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
     setSaving(true);
     setError("");
     try {
-      const url = meal ? `/api/meals/${encodeURIComponent(meal.id)}` : "/api/meals";
+      const editing = meal && !isCopy;
+      const url = editing ? `/api/meals/${encodeURIComponent(meal.id)}` : "/api/meals";
       await requestJson(url, {
-        method: meal ? "PUT" : "POST",
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), entries: payload }),
       });
@@ -122,8 +124,9 @@ export function MealBuilder({ meal, columns, initialFoodTypes }: { meal?: Builde
     <form className="builder-panel" onSubmit={save}>
       <fieldset className="builder-fields" disabled={saving}>
       <p className="eyebrow">MEAL BUILDER</p>
-      {meal && <p className="nutrient-note">Changes to this meal affect every plan that includes it.</p>}
-      <h1>{meal ? "Edit your meal." : "Build a meal."}</h1>
+      {meal && !isCopy && <p className="nutrient-note">Changes to this meal affect every plan that includes it.</p>}
+      {isCopy && <p className="nutrient-note">Saving creates a new meal without changing the original or its plans.</p>}
+      <h1>{isCopy ? "Duplicate your meal." : meal ? "Edit your meal." : "Build a meal."}</h1>
       <label className="builder-name">Meal name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required placeholder="e.g. Breakfast bowl" /></label>
       <FoodPicker onAdd={addFood} initialFoodTypes={initialFoodTypes} />
       <CustomFoodPicker onAdd={addFood} />

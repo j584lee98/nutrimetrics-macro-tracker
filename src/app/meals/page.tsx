@@ -56,7 +56,10 @@ export default async function MealsPage({ searchParams }: { searchParams: Promis
             <MacroSummary meals={[{ meal: builderMeal, quantity: 1 }]} />
             <MacroDistribution meals={[{ meal: builderMeal, quantity: 1 }]} />
             <NutrientBreakdown kind="meal" meal={builderMeal} columns={columns} />
-            <a className="button button-secondary button-small" href={`/meals/${encodeURIComponent(meal.id)}/edit`}>Edit meal<span className="visually-hidden"> {meal.name}</span></a>
+            <div className="library-card-actions">
+              <a className="button button-secondary button-small" href={`/meals/${encodeURIComponent(meal.id)}/edit`}>Edit meal<span className="visually-hidden"> {meal.name}</span></a>
+              <a className="button button-secondary button-small" href={`/meals/new?copy=${encodeURIComponent(meal.id)}`}>Duplicate meal<span className="visually-hidden"> {meal.name}</span></a>
+            </div>
           </article>
           );
         })}

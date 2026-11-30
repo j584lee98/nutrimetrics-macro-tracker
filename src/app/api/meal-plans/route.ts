@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { apiError, checkMutationOrigin, getUserId, readJson } from "@/lib/meal-plan-api";
-import { mealsAreAccessible, parsePlanInput } from "@/lib/plan-input";
+import { createPlanMeals, mealsAreAccessible, parsePlanInput } from "@/lib/plan-input";
 
 export async function GET(request: Request) {
   const userId = await getUserId(request);
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       data: { userId, name: input.name },
       select: { id: true, name: true },
     });
-    await tx.mealPlanMeal.createMany({ data: input.meals.map(({ mealId, quantity }, position) => ({ mealPlanId: created.id, mealId, quantity, userId, position })) });
+    await createPlanMeals(tx, userId, created.id, input.meals);
     return created;
   });
   if (!plan) return apiError("A selected meal is unavailable.", 400);

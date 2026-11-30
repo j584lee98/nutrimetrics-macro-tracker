@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { isRecord, validName } from "@/lib/meal-plan-api";
 
 export function parsePlanInput(body: unknown): { name: string; meals: { mealId: string; quantity: number }[] } | string {
@@ -24,4 +24,15 @@ export function parsePlanInput(body: unknown): { name: string; meals: { mealId: 
 
 export async function mealsAreAccessible(tx: Prisma.TransactionClient, userId: string, ids: string[]) {
   return await tx.meal.count({ where: { userId, id: { in: ids } } }) === ids.length;
+}
+
+export async function createPlanMeals(tx: Prisma.TransactionClient, userId: string, planId: string, meals: { mealId: string; quantity: number }[]) {
+  await tx.mealPlanMeal.createMany({ data: meals.map(({ mealId }, position) => ({ mealPlanId: planId, mealId, quantity: 1, userId, position })) });
+  // Bind float values as text to avoid Prisma's SQLite float rounding.
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE "MealPlanMeal"
+    SET "quantity" = CAST(CASE "position" ${Prisma.join(meals.map((meal, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(meal.quantity)}`), " ")} END AS REAL)
+    WHERE "mealPlanId" = ${planId} AND "userId" = ${userId}
+  `);
 }

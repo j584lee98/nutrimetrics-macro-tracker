@@ -348,6 +348,63 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const zeroPlan = await zeroPlanResponse.json();
   const planCards = (await (await request("/plans", { cookie })).text()).replaceAll("<!-- -->", "");
   assert.match(card(planCards, "Zero quantity plan"), /<dt>Fat \(g\)<\/dt><dd>0\.0<\/dd>/);
+
+  assert.ok(card(mealCards, "Mixed quantity meal").includes(`/meals/new?copy=${mixedMeal.id}`));
+  assert.ok(card(planCards, "Zero quantity plan").includes(`/plans/new?copy=${zeroPlan.id}`));
+  for (const [path, id] of [["/meals/new", mixedMeal.id], ["/plans/new", zeroPlan.id]]) {
+    assert.equal((await request(`${path}?copy=${id}`, { redirect: "manual" })).status, 307);
+    assert.equal((await request(`${path}?copy=${id}`, { cookie: secondCookie })).status, 404);
+    for (const query of ["?copy=missing", "?copy=", "?copy=one&copy=two"]) {
+      assert.equal((await request(`${path}${query}`, { cookie })).status, 404);
+    }
+  }
+  const mealCopy = (await (await request(`/meals/new?copy=${mixedMeal.id}`, { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(mealCopy, /Duplicate your meal\./);
+  assert.match(mealCopy, /value="Mixed quantity meal \(copy\)"/);
+  assert.match(mealCopy, /Test apple/);
+  assert.match(mealCopy, /Test drink/);
+  assert.match(mealCopy, /Saving creates a new meal without changing the original/);
+  const planCopy = (await (await request(`/plans/new?copy=${zeroPlan.id}`, { cookie })).text()).replaceAll("<!-- -->", "");
+  assert.match(planCopy, /Duplicate your plan\./);
+  assert.match(planCopy, /value="Zero quantity plan \(copy\)"/);
+  assert.match(planCopy, /Servings of Mixed quantity meal[^>]*value="2\.0"/);
+  assert.match(planCopy, /Both plans use the same reusable meals/);
+  assert.equal(await prisma.meal.count({ where: { userId: cachedUser.id } }), 4);
+  assert.equal(await prisma.mealPlan.count({ where: { userId: cachedUser.id } }), 1);
+  const existingCopy = await createTestMeal("Mixed quantity meal (copy)", [appleEntry]);
+  const nextCopy = await (await request(`/meals/new?copy=${mixedMeal.id}`, { cookie })).text();
+  assert.match(nextCopy, /value="Mixed quantity meal \(copy 2\)"/);
+  const longName = `${"a".repeat(92)}😀${"b".repeat(6)}`;
+  const longMeal = await createTestMeal(longName, []);
+  const longCopy = await (await request(`/meals/new?copy=${longMeal.id}`, { cookie })).text();
+  assert.ok(longCopy.includes(`value="${"a".repeat(92)} (copy)"`));
+  const preciseServings = 1.2345678901234567;
+  const originalPlanResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Precision copy plan", meals: [{ mealId: mixedMeal.id, quantity: preciseServings }, { mealId: zeroMeal.id, quantity: 0.5 }],
+  } });
+  assert.equal(originalPlanResponse.status, 201);
+  const originalPlan = await originalPlanResponse.json();
+  const rawPlanMeals = async (id) => prisma.$queryRaw`SELECT "mealId", "quantity" FROM "MealPlanMeal" WHERE "mealPlanId" = ${id} ORDER BY "position"`;
+  const originalPlanMeals = await rawPlanMeals(originalPlan.id);
+  assert.deepEqual(originalPlanMeals, [{ mealId: mixedMeal.id, quantity: preciseServings }, { mealId: zeroMeal.id, quantity: 0.5 }]);
+  for (const url of [`/plans/new?copy=${originalPlan.id}`, `/plans/${originalPlan.id}/edit`]) {
+    assert.ok((await (await request(url, { cookie })).text()).includes(String(preciseServings)));
+  }
+  const savedCopyResponse = await request("/api/meal-plans", { cookie, body: { name: "Precision copy plan (copy)", meals: originalPlanMeals } });
+  assert.equal(savedCopyResponse.status, 201);
+  const savedCopy = await savedCopyResponse.json();
+  assert.deepEqual(await rawPlanMeals(savedCopy.id), originalPlanMeals);
+  assert.equal((await request(`/api/meal-plans/${savedCopy.id}`, { cookie, method: "PUT", body: {
+    name: "Changed copy", meals: [{ mealId: mixedMeal.id, quantity: preciseServings }, { mealId: zeroMeal.id, quantity: 2 }],
+  } })).status, 200);
+  assert.deepEqual(await rawPlanMeals(originalPlan.id), originalPlanMeals);
+  assert.deepEqual(await rawPlanMeals(savedCopy.id), [{ mealId: mixedMeal.id, quantity: preciseServings }, { mealId: zeroMeal.id, quantity: 2 }]);
+  for (const id of [savedCopy.id, originalPlan.id]) {
+    assert.equal((await request(`/api/meal-plans/${id}`, { cookie, method: "DELETE" })).status, 204);
+  }
+  for (const item of [existingCopy, longMeal]) {
+    assert.equal((await request(`/api/meals/${item.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
   assert.equal((await request(`/api/meal-plans/${zeroPlan.id}`, { cookie, method: "DELETE" })).status, 204);
   for (const testMeal of [zeroMeal, mixedMeal, partialMeal, missingMeal]) {
     assert.equal((await request(`/api/meals/${testMeal.id}`, { cookie, method: "DELETE" })).status, 204);
@@ -383,6 +440,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   savedPrecision = await preciseAmounts(precisionMeal.id);
   assert.equal(savedPrecision.quantity, updatedPrecision.quantity);
   assert.equal(savedPrecision.basisPerUnit, updatedPrecision.basisPerUnit);
+  const precisionCopy = await (await request(`/meals/new?copy=${precisionMeal.id}`, { cookie })).text();
+  assert.ok(precisionCopy.includes(String(updatedPrecision.quantity)));
+  assert.ok(precisionCopy.includes(String(updatedPrecision.basisPerUnit)));
 
   const libraryOtherUser = await prisma.user.findUniqueOrThrow({ where: { email: "second@example.com" } });
   const names = Array.from({ length: 21 }, (_, index) => `Library Check ${String(index).padStart(2, "0")}`);

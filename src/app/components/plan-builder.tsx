@@ -9,16 +9,18 @@ import { requestJson } from "@/lib/client-request";
 import { type BuilderMeal, type NutrientColumn } from "@/lib/meal-builder";
 import { displayTotal, scaledMealTotal, planTotal } from "@/lib/nutrition-totals";
 
-export function PlanBuilder({ meals, plan, columns }: {
+export function PlanBuilder({ meals, plan, copyName, columns }: {
   meals: BuilderMeal[];
   plan?: { id: string; name: string; meals: { mealId: string; quantity: number }[] };
+  copyName?: string;
   columns: NutrientColumn[];
 }) {
   const router = useRouter();
-  const [name, setName] = useState(plan?.name ?? "");
+  const isCopy = copyName !== undefined;
+  const [name, setName] = useState(copyName ?? plan?.name ?? "");
   const [items, setItems] = useState(() => plan?.meals.map(({ mealId, quantity }) => ({ mealId, quantity: String(quantity) })) ?? []);
   const [initial] = useState(() => JSON.stringify({ name, items }));
-  const allowNavigation = useUnsavedChanges(JSON.stringify({ name, items }) !== initial);
+  const allowNavigation = useUnsavedChanges(isCopy || JSON.stringify({ name, items }) !== initial);
   const [choice, setChoice] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -38,8 +40,9 @@ export function PlanBuilder({ meals, plan, columns }: {
     setSaving(true);
     setError("");
     try {
-      await requestJson(plan ? `/api/meal-plans/${encodeURIComponent(plan.id)}` : "/api/meal-plans", {
-        method: plan ? "PUT" : "POST",
+      const editing = plan && !isCopy;
+      await requestJson(editing ? `/api/meal-plans/${encodeURIComponent(plan.id)}` : "/api/meal-plans", {
+        method: editing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: name.trim(), meals: items.map(({ mealId, quantity }) => ({ mealId, quantity: Number(quantity) })) }),
       });
@@ -56,7 +59,8 @@ export function PlanBuilder({ meals, plan, columns }: {
     <form className="builder-panel" onSubmit={save}>
       <fieldset className="builder-fields" disabled={saving}>
       <p className="eyebrow">MEAL PLAN BUILDER</p>
-      <h1>{plan ? "Edit your plan." : "Build a plan."}</h1>
+      <h1>{isCopy ? "Duplicate your plan." : plan ? "Edit your plan." : "Build a plan."}</h1>
+      {isCopy && <p className="nutrient-note">Saving creates a new plan. Both plans use the same reusable meals, so edits to those meals affect both plans. Duplicate a meal to make an independent variation.</p>}
       <label className="builder-name">Plan name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} required /></label>
       <div className="plan-meal-picker">
         <label htmlFor="plan-meal">Add a meal</label>

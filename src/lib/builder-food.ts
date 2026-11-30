@@ -63,6 +63,16 @@ export async function getMealEntryAmounts(userId: string, mealIds?: string[]) {
   return new Map(entries.map((entry) => [entry.id, entry]));
 }
 
+export async function getPlanMeals(userId: string, planId: string) {
+  // Raw reads preserve SQLite float precision for plan servings.
+  return db.$queryRaw<{ mealId: string; quantity: number }[]>`
+    SELECT "MealPlanMeal"."mealId", "MealPlanMeal"."quantity"
+    FROM "MealPlanMeal" JOIN "MealPlan" ON "MealPlan"."id" = "MealPlanMeal"."mealPlanId"
+    WHERE "MealPlan"."userId" = ${userId} AND "MealPlan"."id" = ${planId}
+    ORDER BY "MealPlanMeal"."position", "MealPlanMeal"."mealId"
+  `;
+}
+
 export function toBuilderMeal(meal: MealWithFoods, userId: string, amounts: Awaited<ReturnType<typeof getMealEntryAmounts>>): BuilderMeal {
   return {
     id: meal.id,
