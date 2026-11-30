@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 
 const root = process.cwd();
-const file = join(tmpdir(), `nutrimetrics-browser-${randomUUID()}.db`);
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
+const file = join(tmpdir(), `nutrimetrics-browser-${port}.db`);
 const env = {
   ...process.env,
   DATABASE_URL: `file:${file}`,
@@ -22,6 +22,7 @@ function cleanDatabase() {
   }
 }
 
+cleanDatabase();
 const migration = spawnSync(process.execPath, [
   join(root, "node_modules", "prisma", "build", "index.js"), "migrate", "deploy",
 ], { cwd: root, env, stdio: "inherit" });
