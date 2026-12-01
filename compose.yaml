@@ -8,9 +8,76 @@ services:
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
       USDA_API_KEY: ${USDA_API_KEY:?Set USDA_API_KEY in .env}
+      REDIS_URL: redis://redis:6379
+      TRUSTED_PROXY_IPS: 172.30.0.2
+      SMTP_HOST: ${SMTP_HOST:?Set SMTP_HOST in .env}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:?Set SMTP_USER in .env}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?Set SMTP_PASSWORD in .env}
+      EMAIL_FROM: ${EMAIL_FROM:?Set EMAIL_FROM in .env}
     volumes:
       - app-data:/data
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    depends_on:
+      - app
+    networks:
+      app-network:
+        ipv4_address: 172.30.0.2
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - app-network
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    profiles: ["email-test"]
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+    ports:
+      - "127.0.0.1:8025:8025"
+    expose:
+      - "1025"
+    networks:
+      - app-network
 
 volumes:
   app-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  app-network:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

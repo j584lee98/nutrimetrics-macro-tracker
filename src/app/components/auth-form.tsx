@@ -8,12 +8,15 @@ import { authClient } from "@/lib/auth-client";
 export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const router = useRouter();
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [registeredEmail, setRegisteredEmail] = useState("");
   const [pending, setPending] = useState(false);
   const isSignUp = mode === "sign-up";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setMessage("");
     setPending(true);
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") ?? "").trim();
@@ -25,6 +28,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
             name: String(form.get("name") ?? "").trim(),
             email,
             password,
+            callbackURL: "/dashboard",
           })
         : await authClient.signIn.email({ email, password });
 
@@ -33,11 +37,35 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         return;
       }
 
+      if (isSignUp) {
+        setRegisteredEmail(email);
+        setMessage("Check your email for a verification link before signing in.");
+        return;
+      }
+
       router.push("/dashboard");
       router.refresh();
     } catch (cause) {
       console.error("Authentication request failed", cause);
       setError("Unable to reach the server. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resendVerification() {
+    setPending(true);
+    setError("");
+    try {
+      const result = await authClient.sendVerificationEmail({
+        email: registeredEmail,
+        callbackURL: "/",
+      });
+      if (result.error) throw new Error(result.error.message || "Could not send the verification email.");
+      setMessage("If the account needs verification, a new link has been sent.");
+    } catch (cause) {
+      console.error("Verification email request failed", cause);
+      setError(cause instanceof Error ? cause.message : "Could not send the verification email.");
     } finally {
       setPending(false);
     }
@@ -75,10 +103,13 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
         </label>
         {isSignUp && <p className="field-hint" id="password-hint">Use at least 12 characters.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
+        {message && <p className="field-hint" role="status">{message}</p>}
         <button className="button" type="submit" disabled={pending}>
           {pending ? "Please wait..." : isSignUp ? "Create account" : "Sign in"}
         </button>
       </form>
+      {registeredEmail && <button className="text-button" type="button" onClick={resendVerification} disabled={pending}>Resend verification email</button>}
+      {!isSignUp && <p className="auth-switch"><Link href="/forgot-password">Forgot your password?</Link></p>}
       <p className="auth-switch">
         {isSignUp ? "Already have an account? " : "New to NutriMetrics? "}
         <Link href={isSignUp ? "/sign-in" : "/sign-up"}>

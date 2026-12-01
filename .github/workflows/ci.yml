@@ -31,7 +31,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      BETTER_AUTH_URL: http://localhost:3000
+      COMPOSE_PROFILES: email-test
+      DOMAIN: localhost
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SMTP_SECURE: "false"
+      SMTP_USER: ci-test
+      SMTP_PASSWORD: ci-test
+      EMAIL_FROM: ci@example.test
+      BETTER_AUTH_URL: https://localhost
       BETTER_AUTH_SECRET: ci-only-secret-not-for-production-123456789
       USDA_API_KEY: ci-test-key
     steps:
@@ -39,15 +47,25 @@ jobs:
       - run: docker compose up --build -d --wait
       - name: Verify the app and persisted session
         run: |
-          curl --fail --silent --show-error http://localhost:3000/ > /dev/null
+          curl --fail --silent --show-error --insecure --retry 20 --retry-connrefused --retry-delay 1 \
+            https://localhost/ > /dev/null
           curl --fail --silent --show-error -c /tmp/nutrimetrics-cookie \
-            -H 'Content-Type: application/json' -H 'Origin: http://localhost:3000' \
+            --insecure -H 'Content-Type: application/json' -H 'Origin: https://localhost' \
             -d '{"name":"CI Test","email":"container@example.test","password":"ci-test-password-123"}' \
-            http://localhost:3000/api/auth/sign-up/email > /dev/null
+            https://localhost/api/auth/sign-up/email > /dev/null
+          for attempt in $(seq 1 30); do
+            message_id=$(curl --fail --silent --show-error http://localhost:8025/api/v1/messages | jq -r '.messages[0].ID // empty')
+            if [ -n "$message_id" ]; then break; fi
+            sleep 1
+          done
+          verification_url=$(curl --fail --silent --show-error "http://localhost:8025/api/v1/message/$message_id" \
+            | jq -r '.Text' | grep -oE 'https?://[^[:space:]<>]+' | head -n 1)
+          curl --fail --silent --show-error --insecure -L -b /tmp/nutrimetrics-cookie -c /tmp/nutrimetrics-cookie \
+            "$verification_url" > /dev/null
           docker compose restart app
           docker compose up -d --wait
-          curl --fail --silent --show-error -b /tmp/nutrimetrics-cookie \
-            http://localhost:3000/api/auth/get-session | jq -e '.user.email == "container@example.test"'
+          curl --fail --silent --show-error --insecure -b /tmp/nutrimetrics-cookie \
+            https://localhost/api/auth/get-session | jq -e '.user.email == "container@example.test"'
       - name: Show container logs on failure
         if: failure()
         run: docker compose logs app

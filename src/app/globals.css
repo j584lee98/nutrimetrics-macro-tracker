@@ -148,6 +148,8 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .text-button:hover { text-decoration: underline; }
 .text-button:disabled { opacity: .6; cursor: wait; }
 .text-button:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
+.button-danger { background: #85463f; }
+.button-danger:hover { background: #6f3933; }
 .meal-list a { color: var(--green); font-weight: 700; }
 .meal-list { margin: 20px 0; padding: 0; list-style: none; }
 .meal-list li { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; }

@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { PrismaClient } from "@prisma/client";
+import { decodeQuotedPrintable, startMockSmtp } from "./mock-smtp.mjs";
 
 test("accounts and database-backed sessions work end to end", { timeout: 60000 }, async (t) => {
   const file = join(process.cwd(), "prisma", `auth-test-${randomUUID()}.db`);
@@ -19,12 +20,19 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const port = listener.address().port;
   await new Promise((resolve) => listener.close(resolve));
   const baseUrl = `http://localhost:${port}`;
+  const smtp = await startMockSmtp();
   const env = {
     ...process.env,
     DATABASE_URL: databaseUrl,
     BETTER_AUTH_URL: baseUrl,
     BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
     USDA_API_KEY: "test-usda-key",
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: String(smtp.smtpPort),
+    SMTP_SECURE: "false",
+    SMTP_USER: "test-user",
+    SMTP_PASSWORD: "test-password",
+    EMAIL_FROM: "NutriMetrics <test@example.test>",
   };
   const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   let server;
@@ -35,6 +43,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
       await new Promise((resolve) => server.once("exit", resolve));
     }
     await prisma.$disconnect();
+    await smtp.close();
     for (const suffix of ["", "-journal", "-wal", "-shm"]) {
       if (existsSync(file + suffix)) unlinkSync(file + suffix);
     }
@@ -85,6 +94,20 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const cookieFrom = (response) => response.headers.getSetCookie()
     .map((value) => value.split(";")[0])
     .join("; ");
+  async function emailUrl(subject, previousCount = 0) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const email = smtp.emails.slice(previousCount).map(decodeQuotedPrintable).find((message) =>
+        message.toLowerCase().includes(`subject: ${subject.toLowerCase()}`));
+      const url = email?.match(/https?:\/\/[^\s<>]+/)?.[0];
+      if (url) return url;
+      await delay(50);
+    }
+    assert.fail(`Timed out waiting for email: ${subject}`);
+  }
+  async function followEmailLink(url, cookie) {
+    const target = new URL(url);
+    return request(`${target.pathname}${target.search}`, { cookie, redirect: "manual" });
+  }
   const homeHtml = await (await request("/")).text();
   assert.match(homeHtml, /<title>NutriMetrics<\/title>/);
   assert.match(homeHtml, /<span>nutrimetrics<span class="brand-dot">\.<\/span><\/span>/);
@@ -98,8 +121,14 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const signup = await request("/api/auth/sign-up/email", {
     body: { name: "Test User", email: "test@example.com", password },
   });
-  assert.equal(signup.status, 200, await signup.text());
-  const cookie = cookieFrom(signup);
+  const signupBody = await signup.text();
+  assert.equal(signup.status, 200, `${signupBody}\n${output}`);
+  assert.equal(cookieFrom(signup), "");
+  const verificationUrl = await emailUrl("Verify your NutriMetrics email");
+  const verified = await followEmailLink(verificationUrl);
+  assert.ok(verified.status >= 300 && verified.status < 400,
+    `Verification link failed: ${verified.status} ${await verified.text()} (${verificationUrl})`);
+  const cookie = cookieFrom(verified);
   assert.ok(cookie);
 
   const account = await prisma.account.findFirstOrThrow({ where: { providerId: "credential" } });
@@ -183,7 +212,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     body: { name: "Second User", email: "second@example.com", password },
   });
   assert.equal(secondSignup.status, 200);
-  const secondCookie = cookieFrom(secondSignup);
+  const secondVerified = await followEmailLink(await emailUrl("Verify your NutriMetrics email", 1));
+  const secondCookie = cookieFrom(secondVerified);
+  assert.ok(secondCookie);
   for (const [path, label] of [["/meals", "meals"], ["/plans", "plans"], ["/custom-foods", "custom foods"]]) {
     const emptyHtml = await (await request(path, { cookie })).text();
     assert.ok(emptyHtml.includes(`You don&#x27;t have any ${label} yet.`));
@@ -922,7 +953,8 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     body: { name: "Other", email: "test@example.com", password },
   });
 
-  assert.notEqual(duplicate.status, 200);
+  assert.equal(duplicate.status, 200);
+  assert.equal(cookieFrom(duplicate), "");
   const shortPassword = await request("/api/auth/sign-up/email", {
     body: { name: "Other", email: "other@example.com", password: "short" },
   });
@@ -941,6 +973,38 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   });
   assert.equal(signin.status, 200, await signin.text());
   assert.equal((await (await request("/api/auth/get-session", { cookie: cookieFrom(signin) })).json()).user.email, "test@example.com");
+
+  const resetStart = smtp.emails.length;
+  assert.equal((await request("/api/auth/request-password-reset", {
+    body: { email: "test@example.com", redirectTo: `${baseUrl}/reset-password` },
+  })).status, 200);
+  const resetUrl = await emailUrl("Reset your NutriMetrics password", resetStart);
+  const resetRedirect = await followEmailLink(resetUrl);
+  assert.ok(resetRedirect.status >= 300 && resetRedirect.status < 400);
+  const resetDestination = new URL(resetRedirect.headers.get("location"));
+  const resetToken = resetDestination.searchParams.get("token");
+  assert.ok(resetToken);
+  const newPassword = "replacement-password-67890";
+  assert.equal((await request("/api/auth/reset-password", {
+    body: { newPassword, token: resetToken },
+  })).status, 200);
+  const updatedSignIn = await request("/api/auth/sign-in/email", {
+    body: { email: "test@example.com", password: newPassword },
+  });
+  assert.equal(updatedSignIn.status, 200);
+  const deletionStart = smtp.emails.length;
+  const deletion = await request("/api/auth/delete-user", {
+    cookie: cookieFrom(updatedSignIn),
+    body: { password: newPassword, callbackURL: "/" },
+  });
+  const deletionBody = await deletion.json();
+  assert.equal(deletion.status, 200, JSON.stringify(deletionBody));
+  assert.equal(deletionBody.message, "Verification email sent");
+  const deletionUrl = await emailUrl("Confirm NutriMetrics account deletion", deletionStart);
+  const deleted = await followEmailLink(deletionUrl, cookieFrom(updatedSignIn));
+  assert.ok(deleted.status >= 300 && deleted.status < 400,
+    `Account deletion link failed: ${deleted.status} ${await deleted.text()} (${deletionUrl})`);
+  assert.equal(await prisma.user.findUnique({ where: { email: "test@example.com" } }), null);
 });
 
 test("meal migration rolls back when legacy names conflict", { timeout: 60000 }, async (t) => {

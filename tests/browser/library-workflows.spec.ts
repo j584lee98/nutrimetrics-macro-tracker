@@ -1,12 +1,32 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+async function findEmailUrl(email: string, subject: string) {
+  const sinkUrl = process.env.MOCK_EMAILS_URL;
+  if (!sinkUrl) throw new Error("MOCK_EMAILS_URL is required for browser tests.");
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const response = await fetch(`${sinkUrl}/emails`);
+    const { emails } = await response.json() as { emails: string[] };
+    const message = emails.map((item) => item
+      .replace(/=\r?\n/g, "")
+      .replace(/=([a-f\d]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))))
+      .find((item) => item.includes(email) && item.toLowerCase().includes(`subject: ${subject.toLowerCase()}`));
+    const link = message?.match(/https?:\/\/[^\s<>]+/)?.[0];
+    if (link) return link;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`No email received for ${subject}.`);
+}
+
 async function signUp(page: Page) {
   await page.goto("/sign-up");
   await page.getByLabel("Name").fill("Browser Test");
-  await page.getByLabel("Email").fill(`browser-${randomUUID()}@example.test`);
+  const email = `browser-${randomUUID()}@example.test`;
+  await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("browser-test-password-123");
   await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("status")).toContainText("verification link");
+  await page.goto(await findEmailUrl(email, "Verify your NutriMetrics email"));
   await page.waitForURL("**/dashboard");
 }
 
@@ -75,4 +95,41 @@ test("USDA search explains persistent DNS failures", async ({ page }) => {
     { timeout: 30_000 },
   );
   await expect(page.locator(".food-suggestions").getByRole("button", { name: "Retry USDA search" })).toBeVisible();
+});
+
+test("password recovery and account deletion work from account settings", async ({ page }) => {
+  const email = `recovery-${randomUUID()}@example.test`;
+  await page.goto("/sign-up");
+  await page.getByLabel("Name").fill("Recovery Test");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("browser-test-password-123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("status")).toContainText("verification link");
+  await page.goto(await findEmailUrl(email, "Verify your NutriMetrics email"));
+  await page.waitForURL("**/dashboard");
+
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByRole("status")).toContainText("password reset link has been sent");
+  await page.goto(await findEmailUrl(email, "Reset your NutriMetrics password"));
+  await expect(page).toHaveURL(/\/reset-password\?token=/);
+  await page.getByLabel("New password").fill("browser-new-password-456");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByRole("status")).toContainText("password has been updated");
+
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("browser-new-password-456");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("**/dashboard");
+  await page.goto("/options");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Confirm your password").fill("browser-new-password-456");
+  await page.getByRole("button", { name: "Request account deletion" }).click();
+  await expect(page.locator(".field-hint")).toContainText("confirm account deletion");
+  await page.goto(await findEmailUrl(email, "Confirm NutriMetrics account deletion"));
+  await page.waitForURL("**/");
+  await page.goto("/dashboard");
+  await page.waitForURL("**/sign-in");
 });

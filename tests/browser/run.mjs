@@ -6,12 +6,20 @@ import { tmpdir } from "node:os";
 
 const root = process.cwd();
 const port = Number(process.env.PLAYWRIGHT_PORT ?? randomInt(42000, 52000));
+const smtpPort = port + 1;
+const smtpApiPort = port + 2;
 const file = join(tmpdir(), `nutrimetrics-browser-${port}.db`);
 const result = spawnSync(process.execPath, [
   join(root, "node_modules", "@playwright", "test", "cli.js"), "test",
 ], {
   cwd: root,
-  env: { ...process.env, PLAYWRIGHT_PORT: String(port) },
+  env: {
+    ...process.env,
+    PLAYWRIGHT_PORT: String(port),
+    MOCK_SMTP_PORT: String(smtpPort),
+    MOCK_SMTP_API_PORT: String(smtpApiPort),
+    MOCK_EMAILS_URL: `http://127.0.0.1:${smtpApiPort}`,
+  },
   stdio: "inherit",
 });
 
