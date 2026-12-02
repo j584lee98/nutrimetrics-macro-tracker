@@ -52,14 +52,14 @@ export async function createMealEntries(tx: Prisma.TransactionClient, mealId: st
   await tx.mealEntry.createMany({
     data: entries.map((entry, position) => ({ ...entry, quantity: 0, basisPerUnit: 1, mealId, position })),
   });
-  // Prisma's SQLite float binding rounds some finite numbers and can turn the largest into infinity.
+  // Bind as text to preserve the full double precision of extreme and fractional amounts.
   await tx.$executeRaw(Prisma.sql`
-    UPDATE "MealEntry"
-    SET "quantity" = CAST(CASE "position" ${Prisma.join(entries.map((entry, position) =>
-      Prisma.sql`WHEN ${position} THEN ${String(entry.quantity)}`), " ")} END AS REAL),
-        "basisPerUnit" = CAST(CASE "position" ${Prisma.join(entries.map((entry, position) =>
-      Prisma.sql`WHEN ${position} THEN ${String(entry.basisPerUnit)}`), " ")} END AS REAL)
-    WHERE "mealId" = ${mealId}
+    UPDATE \`MealEntry\`
+    SET \`quantity\` = CAST(CASE \`position\` ${Prisma.join(entries.map((entry, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(entry.quantity)}`), " ")} END AS DOUBLE),
+        \`basisPerUnit\` = CAST(CASE \`position\` ${Prisma.join(entries.map((entry, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(entry.basisPerUnit)}`), " ")} END AS DOUBLE)
+    WHERE \`mealId\` = ${mealId}
   `);
 }
 

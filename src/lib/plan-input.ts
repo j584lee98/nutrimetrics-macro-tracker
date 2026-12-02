@@ -28,11 +28,11 @@ export async function mealsAreAccessible(tx: Prisma.TransactionClient, userId: s
 
 export async function createPlanMeals(tx: Prisma.TransactionClient, userId: string, planId: string, meals: { mealId: string; quantity: number }[]) {
   await tx.mealPlanMeal.createMany({ data: meals.map(({ mealId }, position) => ({ mealPlanId: planId, mealId, quantity: 1, userId, position })) });
-  // Bind float values as text to avoid Prisma's SQLite float rounding.
+  // Bind float values as text to preserve full double precision.
   await tx.$executeRaw(Prisma.sql`
-    UPDATE "MealPlanMeal"
-    SET "quantity" = CAST(CASE "position" ${Prisma.join(meals.map((meal, position) =>
-      Prisma.sql`WHEN ${position} THEN ${String(meal.quantity)}`), " ")} END AS REAL)
-    WHERE "mealPlanId" = ${planId} AND "userId" = ${userId}
+    UPDATE \`MealPlanMeal\`
+    SET \`quantity\` = CAST(CASE \`position\` ${Prisma.join(meals.map((meal, position) =>
+      Prisma.sql`WHEN ${position} THEN ${String(meal.quantity)}`), " ")} END AS DOUBLE)
+    WHERE \`mealPlanId\` = ${planId} AND \`userId\` = ${userId}
   `);
 }

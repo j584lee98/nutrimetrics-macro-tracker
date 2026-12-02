@@ -16,7 +16,7 @@ const trustedProxies = (process.env.TRUSTED_PROXY_IPS ?? "").split(",").map((ip)
 
 export const auth = betterAuth({
   secret,
-  database: prismaAdapter(db, { provider: "sqlite" }),
+  database: prismaAdapter(db, { provider: "mysql" }),
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,

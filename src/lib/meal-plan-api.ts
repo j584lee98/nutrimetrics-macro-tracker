@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { auth } from "@/lib/auth";
 
 export function apiError(message: string, status: number) {
@@ -48,5 +49,5 @@ export function validName(value: unknown): value is string {
 }
 
 export function mealNameKey(name: string) {
-  return name.trim().normalize("NFKC").toLowerCase();
+  return createHash("sha256").update(name.trim().normalize("NFKC").toLowerCase()).digest("hex");
 }

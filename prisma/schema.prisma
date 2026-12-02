@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -13,10 +13,10 @@ model User {
   passwordHash      String?
   name              String                 @default("")
   emailVerified     Boolean                @default(false)
-  image             String?
-  nutrientPreferences String?
-  foodTypePreferences String?
-  dailyGoals        String?
+  image             String?                @db.Text
+  nutrientPreferences String?              @db.LongText
+  foodTypePreferences String?              @db.LongText
+  dailyGoals        String?                @db.LongText
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
   sessions          Session[]
@@ -33,7 +33,7 @@ model FoodLog {
   id        String   @id @default(cuid())
   userId    String
   date      String
-  snapshot  String
+  snapshot  String   @db.LongText
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -48,7 +48,7 @@ model Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   ipAddress String?
-  userAgent String?
+  userAgent String?  @db.Text
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
@@ -59,13 +59,13 @@ model Account {
   accountId             String
   providerId            String
   userId                String
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
   accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
-  scope                 String?
-  password              String?
+  scope                 String?   @db.Text
+  password              String?   @db.Text
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
   user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -76,7 +76,7 @@ model Account {
 model Verification {
   id         String   @id
   identifier String
-  value      String
+  value      String   @db.Text
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -86,13 +86,13 @@ model Verification {
 
 model Food {
   id                String                 @id @default(cuid())
-  name              String
+  name              String                 @db.Text
   fdcId             Int?                   @unique
   usdaDataType      String?
   usdaFetchedAt     DateTime?
   ownerId           String?
   nutrientBasis     String                 @default("g")
-  portionsJson      String                 @default("[]")
+  portionsJson      String                 @db.LongText
   defaultAmount     Float?
   defaultUnit       String?
   createdAt         DateTime               @default(now())
@@ -128,7 +128,7 @@ model FoodNutrient {
   foodId     String
   nutrientId Int
   per100Unit Float    @map("per100g")
-  derivation String?
+  derivation String?  @db.Text
   food       Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
   nutrient   Nutrient @relation(fields: [nutrientId], references: [id], onDelete: Restrict)
 
@@ -163,7 +163,7 @@ model MealPlan {
 model Meal {
   id         String      @id @default(cuid())
   name       String
-  nameKey    String
+  nameKey    String      @db.VarChar(64)
   userId     String
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   plans      MealPlanMeal[]

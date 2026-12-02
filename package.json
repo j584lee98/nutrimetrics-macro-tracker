@@ -11,6 +11,7 @@
     "test:browser": "node tests/browser/run.mjs",
     "verify": "npm run typecheck && npm run build && npm run test:auth && npm run test:browser",
     "db:generate": "prisma generate",
+    "db:deploy": "prisma migrate deploy",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate"

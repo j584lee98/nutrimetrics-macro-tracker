@@ -1,17 +1,28 @@
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, unlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { decodeQuotedPrintable, startMockSmtp } from "./mock-smtp.mjs";
+import { createTestDatabase } from "./test-database.mjs";
 
 test("accounts and database-backed sessions work end to end", { timeout: 60000 }, async (t) => {
-  const file = join(process.cwd(), "prisma", `auth-test-${randomUUID()}.db`);
-  const databaseUrl = `file:${file}`;
+  const { databaseUrl, cleanup } = await createTestDatabase();
+  let server;
+  let prisma;
+  let smtp;
+  t.after(async () => {
+    if (server && server.exitCode === null) {
+      server.kill();
+      await new Promise((resolve) => server.once("exit", resolve));
+    }
+    await prisma?.$disconnect();
+    await smtp?.close();
+    await cleanup();
+  });
   const listener = createServer();
   await new Promise((resolve, reject) => {
     listener.once("error", reject);
@@ -20,7 +31,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const port = listener.address().port;
   await new Promise((resolve) => listener.close(resolve));
   const baseUrl = `http://localhost:${port}`;
-  const smtp = await startMockSmtp();
+  smtp = await startMockSmtp();
   const env = {
     ...process.env,
     DATABASE_URL: databaseUrl,
@@ -34,26 +45,8 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     SMTP_PASSWORD: "test-password",
     EMAIL_FROM: "NutriMetrics <test@example.test>",
   };
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-  let server;
+  prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
   let output = "";
-  t.after(async () => {
-    if (server && server.exitCode === null) {
-      server.kill();
-      await new Promise((resolve) => server.once("exit", resolve));
-    }
-    await prisma.$disconnect();
-    await smtp.close();
-    for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-      if (existsSync(file + suffix)) unlinkSync(file + suffix);
-    }
-  });
-
-  const migration = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"], {
-    env,
-    encoding: "utf8",
-  });
-  assert.equal(migration.status, 0, `Migration failed: ${migration.stderr}`);
 
   server = spawn(process.execPath, ["--require", join(process.cwd(), "tests", "mock-usda.cjs"), "node_modules/next/dist/bin/next", "start", "-p", String(port)], {
     env,
@@ -133,6 +126,17 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
 
   const account = await prisma.account.findFirstOrThrow({ where: { providerId: "credential" } });
   assert.ok(account.password && account.password !== password);
+  const storedSession = await prisma.session.findFirstOrThrow({ where: { userId: account.userId } });
+  const alteredToken = storedSession.token.replace(/[a-zA-Z]/, (letter) =>
+    letter === letter.toLowerCase() ? letter.toUpperCase() : letter.toLowerCase());
+  assert.notEqual(alteredToken, storedSession.token);
+  assert.equal(await prisma.session.findUnique({ where: { token: alteredToken } }), null);
+  assert.equal(await prisma.session.findUnique({ where: { token: `${storedSession.token} ` } }), null);
+  await prisma.verification.create({ data: {
+    id: randomUUID(), identifier: "CaseSensitiveToken", value: "test", expiresAt: new Date(Date.now() + 60_000),
+  } });
+  assert.equal(await prisma.verification.findFirst({ where: { identifier: "casesensitivetoken" } }), null);
+  assert.equal(await prisma.verification.findFirst({ where: { identifier: "CaseSensitiveToken " } }), null);
   const session = await request("/api/auth/get-session", { cookie });
   assert.equal((await session.json()).user.email, "test@example.com");
   const dashboard = await request("/dashboard", { cookie });
@@ -334,7 +338,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   for (let index = 0; index < 21; index++) {
     await prisma.food.create({ data: {
       name: `Paging USDA ${String(index).padStart(2, "0")}`, fdcId: 9000000 + index,
-      usdaDataType: "Foundation", savedBy: { create: { userId: cachedUser.id } },
+      usdaDataType: "Foundation", portionsJson: "[]", savedBy: { create: { userId: cachedUser.id } },
     } });
   }
   const firstCachedPage = await (await request("/api/foods/cached?q=paging", { cookie })).json();
@@ -352,6 +356,10 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     assert.equal(response.status, 201);
     return response.json();
   };
+  const expandedName = "\uFDFA".repeat(100);
+  const expandedMeal = await createTestMeal(expandedName, []);
+  assert.equal((await request(mealsPath, { cookie, body: { name: expandedName, entries: [] } })).status, 409);
+  assert.equal((await request(`/api/meals/${expandedMeal.id}`, { cookie, method: "DELETE" })).status, 204);
   const refreshPath = "/api/foods/import";
   const refreshInput = { fdcId: 124, refresh: true };
   assert.equal((await request(refreshPath, { body: refreshInput })).status, 401);
@@ -477,7 +485,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   } });
   assert.equal(originalPlanResponse.status, 201);
   const originalPlan = await originalPlanResponse.json();
-  const rawPlanMeals = async (id) => prisma.$queryRaw`SELECT "mealId", "quantity" FROM "MealPlanMeal" WHERE "mealPlanId" = ${id} ORDER BY "position"`;
+  const rawPlanMeals = async (id) => prisma.$queryRaw`SELECT \`mealId\`, \`quantity\` FROM \`MealPlanMeal\` WHERE \`mealPlanId\` = ${id} ORDER BY \`position\``;
   const originalPlanMeals = await rawPlanMeals(originalPlan.id);
   assert.deepEqual(originalPlanMeals, [{ mealId: mixedMeal.id, quantity: preciseServings }, { mealId: zeroMeal.id, quantity: 0.5 }]);
   for (const url of [`/plans/new?copy=${originalPlan.id}`, `/plans/${originalPlan.id}/edit`]) {
@@ -512,7 +520,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   ]);
   const halfMaxEntry = { ...extremeEntry, quantity: maxAmount / 2, basisPerUnit: 100 };
   const overflowingSum = await createTestMeal("Overflowing sum", [halfMaxEntry, halfMaxEntry]);
-  const preciseAmounts = async (mealId) => (await prisma.$queryRaw`SELECT "quantity", "basisPerUnit" FROM "MealEntry" WHERE "mealId" = ${mealId}`)[0];
+  const preciseAmounts = async (mealId) => (await prisma.$queryRaw`SELECT \`quantity\`, \`basisPerUnit\` FROM \`MealEntry\` WHERE \`mealId\` = ${mealId}`)[0];
   const savedExtreme = await preciseAmounts(finiteExtreme.id);
   assert.equal(savedExtreme.quantity, maxAmount);
   const extremeLogResponse = await request("/api/daily-log", { cookie, body: {
@@ -543,18 +551,18 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     id: `library-meal-${index}`, name, nameKey: name.toLowerCase(), userId: cachedUser.id,
   })) });
   await prisma.food.createMany({ data: names.map((name, index) => ({
-    id: `library-food-${index}`, name, ownerId: cachedUser.id, nutrientBasis: "g", defaultAmount: 100, defaultUnit: "g",
+    id: `library-food-${index}`, name, ownerId: cachedUser.id, nutrientBasis: "g", portionsJson: "[]", defaultAmount: 100, defaultUnit: "g",
   })) });
   await prisma.mealPlan.createMany({ data: names.map((name, index) => ({
     id: `library-plan-${index}`, name, userId: cachedUser.id, createdAt: new Date(Date.UTC(2020, 0, index + 1)),
   })) });
   await prisma.meal.create({ data: { id: "library-private-meal", name: "Library Check Private", nameKey: "library check private", userId: libraryOtherUser.id } });
-  await prisma.food.create({ data: { id: "library-private-food", name: "Library Check Private", ownerId: libraryOtherUser.id } });
+  await prisma.food.create({ data: { id: "library-private-food", name: "Library Check Private", ownerId: libraryOtherUser.id, portionsJson: "[]" } });
   await prisma.mealPlan.create({ data: { id: "library-private-plan", name: "Library Check Private", userId: libraryOtherUser.id } });
   await prisma.$executeRaw`
-    INSERT INTO "MealEntry" ("id", "mealId", "foodId", "quantity", "unitLabel", "basisPerUnit", "basis", "position")
-    SELECT 'library-precision-entry', 'library-meal-20', "foodId", "quantity", "unitLabel", "basisPerUnit", "basis", "position"
-    FROM "MealEntry" WHERE "mealId" = ${finiteExtreme.id}
+    INSERT INTO \`MealEntry\` (\`id\`, \`mealId\`, \`foodId\`, \`quantity\`, \`unitLabel\`, \`basisPerUnit\`, \`basis\`, \`position\`)
+    SELECT 'library-precision-entry', 'library-meal-20', \`foodId\`, \`quantity\`, \`unitLabel\`, \`basisPerUnit\`, \`basis\`, \`position\`
+    FROM \`MealEntry\` WHERE \`mealId\` = ${finiteExtreme.id}
   `;
   await prisma.mealPlanMeal.create({ data: { mealPlanId: "library-plan-0", mealId: "library-meal-20", userId: cachedUser.id } });
   for (const [path, label, firstName, lastName, deletePath] of [
@@ -914,7 +922,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(`${customPath}?q=%20`, { cookie })).status, 400);
   const customOwner = await prisma.user.findUniqueOrThrow({ where: { email: "test@example.com" } });
   await prisma.food.createMany({ data: Array.from({ length: 20 }, (_, i) => ({
-    name: `Browse food ${String(i).padStart(2, "0")}`, ownerId: customOwner.id, nutrientBasis: "g", defaultAmount: 100, defaultUnit: "g",
+    name: `Browse food ${String(i).padStart(2, "0")}`, ownerId: customOwner.id, nutrientBasis: "g", portionsJson: "[]", defaultAmount: 100, defaultUnit: "g",
   })) });
   const browseFirst = await (await request(customPath, { cookie })).json();
   assert.equal(browseFirst.foods.length, 20);
@@ -1028,7 +1036,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, basisPerUnit: -1 }] } })).status, 400);
   assert.equal((await request(mealsPath, { cookie, body: { name: "Bad", entries: [{ ...entry, basis: "ml" }] } })).status, 400);
   const secondUser = await prisma.user.findUniqueOrThrow({ where: { email: "second@example.com" } });
-  const privateFood = await prisma.food.create({ data: { name: "Private", ownerId: secondUser.id } });
+  const privateFood = await prisma.food.create({ data: { name: "Private", ownerId: secondUser.id, portionsJson: "[]" } });
   await prisma.nutrient.create({ data: { id: 99999, name: "Private nutrient", unit: "mg", foods: { create: { foodId: privateFood.id, per100Unit: 1 } } } });
   assert.equal((await request("/api/options", { cookie, method: "PUT", body: { nutrientIds: [99999] } })).status, 400);
   assert.doesNotMatch(await (await request("/options", { cookie })).text(), /Private nutrient/);
@@ -1198,9 +1206,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   } });
   assert.equal(exportLogResponse.status, 201);
   const exportLog = await exportLogResponse.json();
-  await prisma.$executeRaw`UPDATE "Food" SET "defaultAmount" = CAST(${String(preciseAmount)} AS REAL) WHERE "id" = ${exportFood.id}`;
-  await prisma.$executeRaw`UPDATE "FoodNutrient" SET "per100g" = CAST(${String(preciseAmount)} AS REAL)
-    WHERE "foodId" = ${exportFood.id} AND "nutrientId" = 1003`;
+  await prisma.$executeRaw`UPDATE \`Food\` SET \`defaultAmount\` = CAST(${String(preciseAmount)} AS DOUBLE) WHERE \`id\` = ${exportFood.id}`;
+  await prisma.$executeRaw`UPDATE \`FoodNutrient\` SET \`per100g\` = CAST(${String(preciseAmount)} AS DOUBLE)
+    WHERE \`foodId\` = ${exportFood.id} AND \`nutrientId\` = 1003`;
   await prisma.foodNutrientOverride.create({ data: {
     userId: firstUser.id, foodId: apple.id, nutrientId: 1003, per100Unit: 4,
   } });
@@ -1241,7 +1249,6 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const duplicate = await request("/api/auth/sign-up/email", {
     body: { name: "Other", email: "test@example.com", password },
   });
-
   assert.equal(duplicate.status, 200);
   assert.equal(cookieFrom(duplicate), "");
   const shortPassword = await request("/api/auth/sign-up/email", {
@@ -1292,7 +1299,7 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const deletionUrl = await emailUrl("Confirm NutriMetrics account deletion", deletionStart);
   const deleted = await followEmailLink(deletionUrl, cookieFrom(updatedSignIn));
   assert.ok(deleted.status >= 300 && deleted.status < 400,
-    `Account deletion link failed: ${deleted.status} ${await deleted.text()} (${deletionUrl})`);
+    `Account deletion link failed: ${deleted.status} ${await deleted.text()}\n${output}`);
   assert.equal(await prisma.user.findUnique({ where: { email: "test@example.com" } }), null);
   assert.equal(await prisma.food.findUnique({ where: { id: exportFood.id } }), null);
   assert.equal(await prisma.meal.findUnique({ where: { id: exportMeal.id } }), null);
@@ -1302,86 +1309,4 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal(await prisma.session.count({ where: { userId: firstUser.id } }), 0);
   assert.ok(await prisma.food.findUnique({ where: { id: privateFood.id } }));
   assert.ok(await prisma.food.findUnique({ where: { id: apple.id } }));
-});
-
-test("meal migration rolls back when legacy names conflict", { timeout: 60000 }, async (t) => {
-  const file = join(process.cwd(), "prisma", `auth-test-${randomUUID()}.db`);
-  const databaseUrl = `file:${file}`;
-  const env = { ...process.env, DATABASE_URL: databaseUrl };
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-  t.after(async () => {
-    await prisma.$disconnect();
-    for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-      if (existsSync(file + suffix)) unlinkSync(file + suffix);
-    }
-  });
-  function run(args) {
-    return spawnSync(process.execPath, ["node_modules/prisma/build/index.js", ...args], { env, encoding: "utf8" });
-  }
-  for (const migration of ["20261122200445_init", "20261122202913_add_authentication"]) {
-    assert.equal(run(["db", "execute", "--url", databaseUrl, "--file", `prisma/migrations/${migration}/migration.sql`]).status, 0);
-    assert.equal(run(["migrate", "resolve", "--applied", migration]).status, 0);
-  }
-  await prisma.$executeRaw`INSERT INTO "User" ("id", "email", "updatedAt") VALUES ('user', 'migration@example.com', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "MealPlan" ("id", "name", "userId", "updatedAt") VALUES ('plan', 'Plan', 'user', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "Meal" ("id", "name", "date", "mealPlanId") VALUES ('one', 'Lunch', '2028-01-01', 'plan'), ('two', ' lunch ', '2028-01-02', 'plan')`;
-  assert.notEqual(run(["migrate", "deploy"]).status, 0);
-  const meals = await prisma.$queryRaw`SELECT "id", "date" FROM "Meal" ORDER BY "id"`;
-  assert.deepEqual(meals.map((meal) => meal.date), ["2028-01-01", "2028-01-02"]);
-  const columns = await prisma.$queryRaw`PRAGMA table_info("Food")`;
-  assert.ok(!columns.some((column) => column.name === "nutrientBasis"));
-});
-
-test("authentication migration preserves existing records", { timeout: 60000 }, async (t) => {
-  const file = join(process.cwd(), "prisma", `auth-test-${randomUUID()}.db`);
-  const databaseUrl = `file:${file}`;
-  const env = { ...process.env, DATABASE_URL: databaseUrl };
-  const prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
-  t.after(async () => {
-    await prisma.$disconnect();
-    for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-      if (existsSync(file + suffix)) unlinkSync(file + suffix);
-    }
-  });
-
-  function runPrisma(args) {
-    const result = spawnSync(process.execPath, ["node_modules/prisma/build/index.js", ...args], {
-      env,
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, `Prisma command failed: ${result.stderr}`);
-  }
-
-  runPrisma(["db", "execute", "--url", databaseUrl, "--file", "prisma/migrations/20261122200445_init/migration.sql"]);
-  runPrisma(["migrate", "resolve", "--applied", "20261122200445_init"]);
-  await prisma.$executeRaw`INSERT INTO "User" ("id", "email", "passwordHash", "updatedAt") VALUES ('old-user', 'old@example.com', 'old-hash', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "Session" ("id", "userId", "tokenHash", "expiresAt") VALUES ('old-session', 'old-user', 'old-token-hash', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "Food" ("id", "name", "ownerId", "updatedAt") VALUES ('old-food', 'Old food', 'old-user', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "Food" ("id", "name", "fdcId", "updatedAt") VALUES ('old-usda', 'Old USDA food', 12345, CURRENT_TIMESTAMP), ('unused-usda', 'Unused USDA food', 12346, CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "MealPlan" ("id", "name", "userId", "updatedAt") VALUES ('old-plan', 'Old plan', 'old-user', CURRENT_TIMESTAMP)`;
-  await prisma.$executeRaw`INSERT INTO "Meal" ("id", "name", "date", "mealPlanId") VALUES ('old-meal', 'Old meal', '2028-01-02', 'old-plan')`;
-  await prisma.$executeRaw`INSERT INTO "MealEntry" ("id", "mealId", "foodId", "grams") VALUES ('old-entry', 'old-meal', 'old-food', 150)`;
-  await prisma.$executeRaw`INSERT INTO "MealEntry" ("id", "mealId", "foodId", "grams") VALUES ('old-usda-entry', 'old-meal', 'old-usda', 100)`;
-
-  runPrisma(["migrate", "deploy"]);
-  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: "old-user" } })).passwordHash, "old-hash");
-  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: "old-user" } })).nutrientPreferences, null);
-  assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: "old-user" } })).foodTypePreferences, null);
-  assert.equal((await prisma.session.findUniqueOrThrow({ where: { id: "old-session" } })).token, "old-token-hash");
-  assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-food" } })).ownerId, "old-user");
-  assert.equal((await prisma.mealPlan.findUniqueOrThrow({ where: { id: "old-plan" } })).userId, "old-user");
-  assert.equal((await prisma.meal.findUniqueOrThrow({ where: { id: "old-meal" } })).name, "Old meal");
-  const entry = await prisma.mealEntry.findUniqueOrThrow({ where: { id: "old-entry" } });
-  assert.equal(entry.quantity, 150);
-  assert.equal(entry.unitLabel, "g");
-  assert.equal(entry.basisPerUnit, 1);
-  assert.equal(entry.basis, "g");
-  const membership = await prisma.mealPlanMeal.findFirstOrThrow({ where: { mealPlanId: "old-plan" } });
-  assert.equal(membership.mealId, "old-meal");
-  assert.equal(membership.userId, "old-user");
-  assert.equal(membership.quantity, 1);
-  assert.deepEqual(await prisma.userUsdaFood.findMany({ select: { userId: true, foodId: true } }), [{ userId: "old-user", foodId: "old-usda" }]);
-  assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-usda" } })).usdaDataType, null);
-  assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-usda" } })).usdaFetchedAt, null);
-  assert.deepEqual(await prisma.$queryRaw`PRAGMA foreign_key_check`, []);
 });

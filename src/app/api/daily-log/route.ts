@@ -13,16 +13,16 @@ export async function GET(request: Request) {
     db.user.findUniqueOrThrow({ where: { id: userId }, select: { dailyGoals: true } }),
     db.foodLog.findMany({ where: { userId, date }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
     db.$queryRaw<{ id: string; snapshot: string }[]>`
-      SELECT "id", "snapshot" FROM (
-        SELECT "id", "snapshot", "createdAt",
+      SELECT \`id\`, \`snapshot\` FROM (
+        SELECT \`id\`, \`snapshot\`, \`createdAt\`,
           ROW_NUMBER() OVER (
-            PARTITION BY json_extract("snapshot", '$.meal.entries[0].food.id')
-            ORDER BY "createdAt" DESC, "id" DESC
-          ) AS "rank"
-        FROM "FoodLog"
-        WHERE "userId" = ${userId} AND json_extract("snapshot", '$.kind') = 'food'
-      )
-      WHERE "rank" = 1 ORDER BY "createdAt" DESC, "id" DESC LIMIT 10
+            PARTITION BY JSON_UNQUOTE(JSON_EXTRACT(\`snapshot\`, '$.meal.entries[0].food.id'))
+            ORDER BY \`createdAt\` DESC, \`id\` DESC
+          ) AS \`rank\`
+        FROM \`FoodLog\`
+        WHERE \`userId\` = ${userId} AND JSON_UNQUOTE(JSON_EXTRACT(\`snapshot\`, '$.kind')) = 'food'
+      ) AS recent
+      WHERE \`rank\` = 1 ORDER BY \`createdAt\` DESC, \`id\` DESC LIMIT 10
     `,
   ]);
   const goals = user.dailyGoals === null
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       if (!meal) return "not-found";
       if (!meal.entries.length) return "empty";
       const amounts = await tx.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>`
-        SELECT "id", "quantity", "basisPerUnit" FROM "MealEntry" WHERE "mealId" = ${id}
+        SELECT \`id\`, \`quantity\`, \`basisPerUnit\` FROM \`MealEntry\` WHERE \`mealId\` = ${id}
       `;
       snapshot = { schemaVersion: LOG_SNAPSHOT_VERSION, kind: "meal", meal: toBuilderMeal(meal, userId, new Map(amounts.map((entry) => [entry.id, entry]))), servings: body.servings };
     } else {

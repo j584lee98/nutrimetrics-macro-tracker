@@ -9,8 +9,21 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-test-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=30
     env:
-      DATABASE_URL: file:./prisma/ci.db
+      DATABASE_URL: mysql://root:ci-test-root-password@127.0.0.1:3306/mysql
+      TEST_DATABASE_URL: mysql://root:ci-test-root-password@127.0.0.1:3306/mysql
       BETTER_AUTH_URL: http://localhost:3000
       BETTER_AUTH_SECRET: ci-only-secret-not-for-production-123456789
       USDA_API_KEY: ci-test-key
@@ -42,10 +55,15 @@ jobs:
       BETTER_AUTH_URL: https://localhost
       BETTER_AUTH_SECRET: ci-only-secret-not-for-production-123456789
       USDA_API_KEY: ci-test-key
+      MYSQL_DATABASE: nutrimetrics
+      MYSQL_USER: nutrimetrics
+      MYSQL_PASSWORD: ci-test-password
+      MYSQL_ROOT_PASSWORD: ci-test-root-password
+      COMPOSE_DATABASE_URL: mysql://nutrimetrics:ci-test-password@mysql:3306/nutrimetrics
     steps:
       - uses: actions/checkout@v4
       - name: Start dynamically addressed services first
-        run: docker compose up -d --wait redis mailpit
+        run: docker compose up -d --wait redis mysql mailpit
       - run: docker compose up --build -d --wait
       - name: Verify trusted proxy address
         run: |
@@ -76,11 +94,15 @@ jobs:
           docker compose up -d --wait
           curl --fail --silent --show-error --insecure -b /tmp/nutrimetrics-cookie \
             https://localhost/api/auth/get-session | jq -e '.user.email == "container@example.test"'
+          docker compose up -d --force-recreate --wait mysql
+          curl --fail --silent --show-error --insecure --retry 10 --retry-all-errors --retry-delay 1 \
+            -b /tmp/nutrimetrics-cookie https://localhost/api/auth/get-session \
+            | jq -e '.user.email == "container@example.test"'
       - name: Show container diagnostics on failure
         if: failure()
         run: |
           docker compose ps -a
-          docker compose logs app caddy redis mailpit
+          docker compose logs app caddy redis mysql mailpit
       - name: Stop container
         if: always()
         run: docker compose down

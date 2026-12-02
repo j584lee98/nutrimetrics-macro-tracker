@@ -1,20 +1,19 @@
-import { spawn, spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, unlinkSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { startMockSmtp } from "../mock-smtp.mjs";
 
 const root = process.cwd();
 const port = Number(process.env.PLAYWRIGHT_PORT ?? 4173);
-const file = join(tmpdir(), `nutrimetrics-browser-${port}.db`);
+const databaseUrl = process.env.BROWSER_DATABASE_URL;
+if (!databaseUrl) throw new Error("Run browser tests with npm run test:browser.");
 const smtp = await startMockSmtp({
   smtpPort: Number(process.env.MOCK_SMTP_PORT),
   httpPort: Number(process.env.MOCK_SMTP_API_PORT),
 });
 const env = {
   ...process.env,
-  DATABASE_URL: `file:${file}`,
+  DATABASE_URL: databaseUrl,
   BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
   BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
   USDA_API_KEY: "test-usda-key",
@@ -26,23 +25,6 @@ const env = {
   EMAIL_FROM: "NutriMetrics <test@example.test>",
 };
 
-function cleanDatabase() {
-  for (const suffix of ["", "-journal", "-wal", "-shm"]) {
-    const path = file + suffix;
-    if (existsSync(path)) unlinkSync(path);
-  }
-}
-
-cleanDatabase();
-const migration = spawnSync(process.execPath, [
-  join(root, "node_modules", "prisma", "build", "index.js"), "migrate", "deploy",
-], { cwd: root, env, stdio: "inherit" });
-if (migration.status !== 0) {
-  cleanDatabase();
-  await smtp.close();
-  process.exit(migration.status ?? 1);
-}
-
 const server = spawn(process.execPath, [
   "--require", join(root, "tests", "mock-usda.cjs"),
   join(root, "node_modules", "next", "dist", "bin", "next"),
@@ -50,7 +32,6 @@ const server = spawn(process.execPath, [
 ], { cwd: root, env, stdio: "inherit" });
 server.once("error", async (error) => {
   console.error("Could not start the browser-test server.", error);
-  cleanDatabase();
   await smtp.close();
   process.exit(1);
 });
@@ -64,8 +45,7 @@ function stop() {
 
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);
-server.once("exit", (code) => {
-  cleanDatabase();
-  void smtp.close();
+server.once("exit", async (code) => {
+  await smtp.close();
   process.exit(code ?? 0);
 });

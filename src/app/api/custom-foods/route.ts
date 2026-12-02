@@ -66,7 +66,7 @@ export async function POST(request: Request) {
     }
     return tx.food.create({
       data: {
-        name, ownerId: userId, nutrientBasis: basis,
+        name, ownerId: userId, nutrientBasis: basis, portionsJson: "[]",
         defaultAmount: amount, defaultUnit,
         nutrients: { create: nutrients.map((nutrient) => ({ nutrientId: nutrient.id, per100Unit: nutrient.value })) },
       },

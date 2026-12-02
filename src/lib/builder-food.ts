@@ -49,27 +49,27 @@ export const mealInclude = {
 type MealWithFoods = Prisma.MealGetPayload<{ include: typeof mealInclude }>;
 
 export async function getMealEntryAmounts(userId: string, mealIds?: string[]) {
-  // Prisma model reads round SQLite floats; raw reads retain their exact binary values.
+  // Raw reads preserve stored double precision.
   const ids = mealIds === undefined ? undefined : [...new Set(mealIds)];
   const batches = ids === undefined ? [undefined] : Array.from(
     { length: Math.ceil(ids.length / 400) },
     (_, index) => ids.slice(index * 400, (index + 1) * 400),
   );
   const entries = (await Promise.all(batches.map((batch) => db.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>(Prisma.sql`
-    SELECT "MealEntry"."id", "MealEntry"."quantity", "MealEntry"."basisPerUnit"
-    FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
-    WHERE "Meal"."userId" = ${userId} ${batch ? Prisma.sql`AND "MealEntry"."mealId" IN (${Prisma.join(batch)})` : Prisma.empty}
+    SELECT \`MealEntry\`.\`id\`, \`MealEntry\`.\`quantity\`, \`MealEntry\`.\`basisPerUnit\`
+    FROM \`MealEntry\` JOIN \`Meal\` ON \`Meal\`.\`id\` = \`MealEntry\`.\`mealId\`
+    WHERE \`Meal\`.\`userId\` = ${userId} ${batch ? Prisma.sql`AND \`MealEntry\`.\`mealId\` IN (${Prisma.join(batch)})` : Prisma.empty}
   `)))).flat();
   return new Map(entries.map((entry) => [entry.id, entry]));
 }
 
 export async function getPlanMeals(userId: string, planId: string) {
-  // Raw reads preserve SQLite float precision for plan servings.
+  // Raw reads preserve double precision for plan servings.
   return db.$queryRaw<{ mealId: string; quantity: number }[]>`
-    SELECT "MealPlanMeal"."mealId", "MealPlanMeal"."quantity"
-    FROM "MealPlanMeal" JOIN "MealPlan" ON "MealPlan"."id" = "MealPlanMeal"."mealPlanId"
-    WHERE "MealPlan"."userId" = ${userId} AND "MealPlan"."id" = ${planId}
-    ORDER BY "MealPlanMeal"."position", "MealPlanMeal"."mealId"
+    SELECT \`MealPlanMeal\`.\`mealId\`, \`MealPlanMeal\`.\`quantity\`
+    FROM \`MealPlanMeal\` JOIN \`MealPlan\` ON \`MealPlan\`.\`id\` = \`MealPlanMeal\`.\`mealPlanId\`
+    WHERE \`MealPlan\`.\`userId\` = ${userId} AND \`MealPlan\`.\`id\` = ${planId}
+    ORDER BY \`MealPlanMeal\`.\`position\`, \`MealPlanMeal\`.\`mealId\`
   `;
 }
 

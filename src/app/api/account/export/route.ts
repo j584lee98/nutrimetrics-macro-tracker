@@ -26,25 +26,25 @@ export async function GET(request: Request) {
       where: { userId }, include: mealInclude, orderBy: [{ name: "asc" }, { id: "asc" }],
     });
     const amounts = await tx.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>`
-      SELECT "MealEntry"."id", "MealEntry"."quantity", "MealEntry"."basisPerUnit"
-      FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
-      WHERE "Meal"."userId" = ${userId}
+      SELECT \`MealEntry\`.\`id\`, \`MealEntry\`.\`quantity\`, \`MealEntry\`.\`basisPerUnit\`
+      FROM \`MealEntry\` JOIN \`Meal\` ON \`Meal\`.\`id\` = \`MealEntry\`.\`mealId\`
+      WHERE \`Meal\`.\`userId\` = ${userId}
     `;
     const foodAmounts = await tx.$queryRaw<{ id: string; defaultAmount: number | null }[]>`
-      SELECT "Food"."id", "Food"."defaultAmount" FROM "Food"
-      WHERE "Food"."ownerId" = ${userId} OR ("Food"."ownerId" IS NULL AND (
-        EXISTS (SELECT 1 FROM "UserUsdaFood" WHERE "UserUsdaFood"."foodId" = "Food"."id" AND "UserUsdaFood"."userId" = ${userId})
-        OR EXISTS (SELECT 1 FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
-          WHERE "MealEntry"."foodId" = "Food"."id" AND "Meal"."userId" = ${userId})
+      SELECT \`Food\`.\`id\`, \`Food\`.\`defaultAmount\` FROM \`Food\`
+      WHERE \`Food\`.\`ownerId\` = ${userId} OR (\`Food\`.\`ownerId\` IS NULL AND (
+        EXISTS (SELECT 1 FROM \`UserUsdaFood\` WHERE \`UserUsdaFood\`.\`foodId\` = \`Food\`.\`id\` AND \`UserUsdaFood\`.\`userId\` = ${userId})
+        OR EXISTS (SELECT 1 FROM \`MealEntry\` JOIN \`Meal\` ON \`Meal\`.\`id\` = \`MealEntry\`.\`mealId\`
+          WHERE \`MealEntry\`.\`foodId\` = \`Food\`.\`id\` AND \`Meal\`.\`userId\` = ${userId})
       ))
     `;
     const nutrientAmounts = await tx.$queryRaw<{ foodId: string; nutrientId: number; per100Unit: number }[]>`
-      SELECT "FoodNutrient"."foodId", "FoodNutrient"."nutrientId", "FoodNutrient"."per100g" AS "per100Unit"
-      FROM "FoodNutrient" JOIN "Food" ON "Food"."id" = "FoodNutrient"."foodId"
-      WHERE "Food"."ownerId" = ${userId} OR ("Food"."ownerId" IS NULL AND (
-        EXISTS (SELECT 1 FROM "UserUsdaFood" WHERE "UserUsdaFood"."foodId" = "Food"."id" AND "UserUsdaFood"."userId" = ${userId})
-        OR EXISTS (SELECT 1 FROM "MealEntry" JOIN "Meal" ON "Meal"."id" = "MealEntry"."mealId"
-          WHERE "MealEntry"."foodId" = "Food"."id" AND "Meal"."userId" = ${userId})
+      SELECT \`FoodNutrient\`.\`foodId\`, \`FoodNutrient\`.\`nutrientId\`, \`FoodNutrient\`.\`per100g\` AS \`per100Unit\`
+      FROM \`FoodNutrient\` JOIN \`Food\` ON \`Food\`.\`id\` = \`FoodNutrient\`.\`foodId\`
+      WHERE \`Food\`.\`ownerId\` = ${userId} OR (\`Food\`.\`ownerId\` IS NULL AND (
+        EXISTS (SELECT 1 FROM \`UserUsdaFood\` WHERE \`UserUsdaFood\`.\`foodId\` = \`Food\`.\`id\` AND \`UserUsdaFood\`.\`userId\` = ${userId})
+        OR EXISTS (SELECT 1 FROM \`MealEntry\` JOIN \`Meal\` ON \`Meal\`.\`id\` = \`MealEntry\`.\`mealId\`
+          WHERE \`MealEntry\`.\`foodId\` = \`Food\`.\`id\` AND \`Meal\`.\`userId\` = ${userId})
       ))
     `;
     const plans = await tx.mealPlan.findMany({
@@ -53,21 +53,21 @@ export async function GET(request: Request) {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     const planMeals = await tx.$queryRaw<{ mealPlanId: string; mealId: string; quantity: number }[]>`
-      SELECT "MealPlanMeal"."mealPlanId", "MealPlanMeal"."mealId", "MealPlanMeal"."quantity"
-      FROM "MealPlanMeal" JOIN "MealPlan" ON "MealPlan"."id" = "MealPlanMeal"."mealPlanId"
-      WHERE "MealPlan"."userId" = ${userId}
-      ORDER BY "MealPlanMeal"."position", "MealPlanMeal"."mealId"
+      SELECT \`MealPlanMeal\`.\`mealPlanId\`, \`MealPlanMeal\`.\`mealId\`, \`MealPlanMeal\`.\`quantity\`
+      FROM \`MealPlanMeal\` JOIN \`MealPlan\` ON \`MealPlan\`.\`id\` = \`MealPlanMeal\`.\`mealPlanId\`
+      WHERE \`MealPlan\`.\`userId\` = ${userId}
+      ORDER BY \`MealPlanMeal\`.\`position\`, \`MealPlanMeal\`.\`mealId\`
     `;
     const foodLog = await tx.foodLog.findMany({
       where: { userId }, select: { id: true, date: true, snapshot: true, createdAt: true },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     });
     const nutrientOverrides = await tx.$queryRaw<{ foodId: string; nutrientId: number; per100Unit: number; name: string; unit: string }[]>`
-      SELECT "FoodNutrientOverride"."foodId", "FoodNutrientOverride"."nutrientId",
-        "FoodNutrientOverride"."per100g" AS "per100Unit", "Nutrient"."name", "Nutrient"."unit"
-      FROM "FoodNutrientOverride" JOIN "Nutrient" ON "Nutrient"."id" = "FoodNutrientOverride"."nutrientId"
-      WHERE "FoodNutrientOverride"."userId" = ${userId}
-      ORDER BY "FoodNutrientOverride"."foodId", "FoodNutrientOverride"."nutrientId"
+      SELECT \`FoodNutrientOverride\`.\`foodId\`, \`FoodNutrientOverride\`.\`nutrientId\`,
+        \`FoodNutrientOverride\`.\`per100g\` AS \`per100Unit\`, \`Nutrient\`.\`name\`, \`Nutrient\`.\`unit\`
+      FROM \`FoodNutrientOverride\` JOIN \`Nutrient\` ON \`Nutrient\`.\`id\` = \`FoodNutrientOverride\`.\`nutrientId\`
+      WHERE \`FoodNutrientOverride\`.\`userId\` = ${userId}
+      ORDER BY \`FoodNutrientOverride\`.\`foodId\`, \`FoodNutrientOverride\`.\`nutrientId\`
     `;
     const amountMap = new Map(amounts.map((entry) => [entry.id, entry]));
     const foodAmountMap = new Map(foodAmounts.map((food) => [food.id, food.defaultAmount]));
