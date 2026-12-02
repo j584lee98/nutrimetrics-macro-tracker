@@ -81,4 +81,4 @@ Saved USDA search results show when data was last fetched, or an unknown fetch d
 | `npm run db:migrate` | Run development migrations. |
 | `npm run db:studio` | Open Prisma Studio. |
 
-Tests use temporary databases, mock USDA data, and a local SMTP sink. Install the browser with `npx playwright install chromium`.
+Tests use temporary databases, mock USDA data, and a local SMTP sink. Browser coverage includes food logging, custom foods, meal plans, and narrow-screen workflows. Install the browser with `npx playwright install chromium`.

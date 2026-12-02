@@ -39,6 +39,21 @@ async function createAppleMeal(page: Page) {
   await appleResult.click();
 }
 
+async function expectNoPageOverflow(page: Page) {
+  const layout = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+    overflowing: Array.from(document.querySelectorAll("body *"))
+      .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+      .slice(0, 10).map((element) => `${element.tagName}.${element.className}`),
+  }));
+  expect(layout.width, `Overflowing elements: ${layout.overflowing.join(", ")}`).toBeLessThanOrEqual(layout.viewport);
+}
+
+async function expectDailyProtein(page: Page, amount: string) {
+  await expect(page.getByRole("row", { name: /Protein \(g\)/ }).getByRole("cell").first()).toHaveText(amount);
+}
+
 test("meal editing displays rounded amounts while retaining editable values", async ({ page }) => {
   await signUp(page);
   await createAppleMeal(page);
@@ -66,7 +81,7 @@ test("meal editing displays rounded amounts while retaining editable values", as
   await expect(page.getByRole("heading", { name: "Browser rounding meal" })).toBeVisible();
 });
 
-test("meal and plan builders warn when navigating away from changed drafts", async ({ page }) => {
+test("builders warn about unsaved changes and explain USDA DNS failures", async ({ page }) => {
   await signUp(page);
   await page.goto("/meals/new");
   await page.getByLabel("Meal name").fill("Unsaved meal");
@@ -85,10 +100,6 @@ test("meal and plan builders warn when navigating away from changed drafts", asy
     return event.defaultPrevented;
   });
   expect(planWarning).toBe(true);
-});
-
-test("USDA search explains persistent DNS failures", async ({ page }) => {
-  await signUp(page);
   await page.goto("/meals/new");
   await page.getByLabel("Add a food").fill("persistent network");
   await expect(page.locator(".food-suggestions [role=alert]")).toContainText(
@@ -118,20 +129,28 @@ test("saved food refresh and daily log shortcuts preserve snapshots", async ({ p
   const updated = saved.locator("article").filter({ hasText: "Refreshable apple" });
   await updated.getByText("View cached nutrients").click();
   await expect(updated.getByRole("row", { name: /Protein/ })).toContainText("7.0");
-  await page.goto("/dashboard");
-  const foodResponse = await page.request.post("/api/custom-foods", {
-    headers: { origin },
-    data: { name: "Quick food", amount: 100, unit: "g", nutrients: [{ id: 1003, value: 10 }] },
-  });
-  expect(foodResponse.status()).toBe(201);
-  const food = await foodResponse.json() as { id: string };
-  const logResponse = await page.request.post("/api/daily-log", {
-    headers: { origin },
-    data: { date: "2024-02-29", kind: "food", id: food.id, quantity: 25, basis: "g", unitLabel: "g", basisPerUnit: 1 },
-  });
-  expect(logResponse.status()).toBe(201);
-  expect((await page.request.delete(`/api/custom-foods/${food.id}`, { headers: { origin } })).status()).toBe(204);
-
+  await page.getByRole("link", { name: "Custom foods", exact: true }).click();
+  await page.getByRole("link", { name: "Create custom food" }).click();
+  await page.getByLabel("Food name").fill("Quick food");
+  await page.getByLabel("Protein (g)", { exact: true }).fill("10");
+  await page.getByRole("button", { name: "Save custom food" }).click();
+  await page.waitForURL("**/custom-foods");
+  await expect(page.getByRole("heading", { name: "Quick food" })).toBeVisible();
+  await page.getByRole("link", { name: /nutrimetrics/i }).click();
+  await page.getByLabel("Date").fill("2024-02-29");
+  await page.getByRole("button", { name: "Browse custom foods" }).click();
+  await page.getByRole("button", { name: "Add Quick food" }).click();
+  await page.getByLabel("Amount", { exact: true }).click();
+  await page.getByLabel("Amount", { exact: true }).fill("25");
+  await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("25");
+  await page.getByRole("button", { name: "Log food", exact: true }).click();
+  await expectDailyProtein(page, "2.5");
+  await expect(page.getByRole("button", { name: "Edit Quick food in log" })).toBeVisible();
+  await page.getByRole("link", { name: "Custom foods", exact: true }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete Quick food" }).click();
+  await expect(page.getByRole("heading", { name: "Quick food" })).toHaveCount(0);
+  await page.getByRole("link", { name: /nutrimetrics/i }).click();
   await page.getByLabel("Date").fill("2024-03-01");
   await page.getByRole("button", { name: "Log Quick food again" }).click();
   await expect(page.locator(".meal-list > li")).toHaveCount(1);
@@ -140,12 +159,102 @@ test("saved food refresh and daily log shortcuts preserve snapshots", async ({ p
   await expect(page.getByRole("status").filter({ hasText: "Copied 1 entry" })).toBeVisible();
   const first = page.locator(".meal-list > li").first();
   await first.getByRole("button", { name: "Edit Quick food in log" }).click();
+  await first.getByLabel("Amount (g)").click();
   await first.getByLabel("Amount (g)").fill("40");
+  await expect(first.getByLabel("Amount (g)")).toHaveValue("40");
   await first.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("row", { name: /Protein \(g\)/ })).toContainText("6.5");
+  await expectDailyProtein(page, "6.5");
   await first.getByRole("button", { name: "Duplicate Quick food in log" }).click();
   await expect(page.locator(".meal-list > li")).toHaveCount(3);
-  await expect(page.getByRole("row", { name: /Protein \(g\)/ })).toContainText("10.5");
+  await expectDailyProtein(page, "10.5");
+  await page.reload();
+  await page.getByLabel("Date").fill("2024-03-01");
+  await expectDailyProtein(page, "10.5");
+  await page.getByLabel("Date").fill("2024-02-29");
+  await expectDailyProtein(page, "2.5");
+});
+
+test("custom food, meal, plan, and logging work on a small screen", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signUp(page);
+  await page.getByRole("link", { name: "Custom foods", exact: true }).click();
+  await page.getByRole("link", { name: "Create custom food" }).click();
+  await page.getByLabel("Food name").fill("Mobile food");
+  await page.getByLabel("Protein (g)", { exact: true }).fill("10");
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "Save custom food" }).click();
+  await page.waitForURL("**/custom-foods");
+  await expect(page.getByRole("heading", { name: "Mobile food" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Meals", exact: true }).click();
+  await page.getByRole("link", { name: "Create meal" }).click();
+  await page.getByLabel("Meal name").fill("Mobile meal");
+  await page.getByRole("button", { name: "Browse custom foods" }).click();
+  await page.getByRole("button", { name: "Add Mobile food" }).click();
+  const mealTable = page.locator(".builder-table");
+  await expect(mealTable.getByRole("columnheader", { name: "Remove" })).toHaveCount(1);
+  await expect(mealTable.getByRole("row", { name: /Mobile food/ }).getByRole("cell").nth(2)).toHaveText("10.0");
+  expect(await mealTable.evaluate((element) => {
+    const overflows = element.scrollWidth > element.clientWidth;
+    element.scrollLeft = element.scrollWidth;
+    return overflows && element.scrollLeft > 0;
+  })).toBe(true);
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "Save meal" }).click();
+  await page.waitForURL("**/meals");
+  await expect(page.getByRole("heading", { name: "Mobile meal" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Plans", exact: true }).click();
+  await page.getByRole("link", { name: "Create plan" }).click();
+  await page.getByLabel("Plan name").fill("Mobile plan");
+  await page.getByLabel("Add a meal").selectOption({ label: "Mobile meal" });
+  await page.getByRole("button", { name: "Add meal", exact: true }).click();
+  await page.getByLabel("Servings of Mobile meal").click();
+  await page.getByLabel("Servings of Mobile meal").fill("2.5");
+  await expect(page.getByLabel("Servings of Mobile meal")).toHaveValue("2.5");
+  await expect(page.getByRole("row", { name: /Mobile meal/ }).getByRole("cell").nth(2)).toHaveText("25.0");
+  await expectNoPageOverflow(page);
+  await page.getByRole("button", { name: "Save plan" }).click();
+  await page.waitForURL("**/plans");
+  const plan = page.locator("article").filter({ has: page.getByRole("heading", { name: "Mobile plan" }) });
+  await expect(plan.locator("dt").filter({ hasText: "Protein (g)" }).locator("..").locator("dd")).toHaveText("25.0");
+  await page.reload();
+  await expect(plan.locator("dt").filter({ hasText: "Protein (g)" }).locator("..").locator("dd")).toHaveText("25.0");
+  await plan.getByRole("link", { name: "Edit plan Mobile plan" }).click();
+  await expect(page.getByLabel("Servings of Mobile meal")).toHaveValue("2.5");
+  await page.getByLabel("Servings of Mobile meal").click();
+  await page.getByLabel("Servings of Mobile meal").fill("1.5");
+  await expect(page.getByLabel("Servings of Mobile meal")).toHaveValue("1.5");
+  await page.getByRole("button", { name: "Save plan" }).click();
+  await page.waitForURL("**/plans");
+  await expect(plan.locator("dt").filter({ hasText: "Protein (g)" }).locator("..").locator("dd")).toHaveText("15.0");
+
+  await page.getByRole("link", { name: /nutrimetrics/i }).click();
+  await page.getByLabel("Date").fill("2024-04-15");
+  await page.getByRole("combobox", { name: "Meal", exact: true }).selectOption({ label: "Mobile meal" });
+  await page.getByLabel("Servings", { exact: true }).click();
+  await page.getByLabel("Servings", { exact: true }).fill("1.5");
+  await expect(page.getByLabel("Servings", { exact: true })).toHaveValue("1.5");
+  await page.getByRole("button", { name: "Log meal" }).click();
+  await expectDailyProtein(page, "15.0");
+  await page.getByRole("button", { name: "Edit Mobile meal in log" }).click();
+  await page.locator(".daily-edit").getByLabel("Servings").click();
+  await page.locator(".daily-edit").getByLabel("Servings").fill("2");
+  await expect(page.locator(".daily-edit").getByLabel("Servings")).toHaveValue("2");
+  await page.locator(".daily-edit").getByRole("button", { name: "Save" }).click();
+  await expectDailyProtein(page, "20.0");
+  await page.reload();
+  await page.getByLabel("Date").fill("2024-04-15");
+  await expectDailyProtein(page, "20.0");
+  await page.getByRole("button", { name: "Remove Mobile meal from log" }).click();
+  await expect(page.getByText("Nothing logged for this date.")).toBeVisible();
+  await expectDailyProtein(page, "0.0");
+  await expectNoPageOverflow(page);
+  await page.reload();
+  await page.getByLabel("Date").fill("2024-04-15");
+  await expect(page.getByText("Nothing logged for this date.")).toBeVisible();
+  await expectDailyProtein(page, "0.0");
 });
 
 test("password recovery and account deletion work from account settings", async ({ page }) => {

@@ -252,7 +252,7 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .plan-meal-picker-row { display: flex; gap: 10px; }
 .plan-meal-picker select { flex: 1; min-width: 0; padding: 10px; border: 1px solid #cbd6c9; border-radius: 6px; background: white; color: var(--ink); font: inherit; }
 .plan-meal-picker select:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.visually-hidden { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 700px) {
   .header { padding: 20px 6%; }
   .status { font-size: 11px; }
