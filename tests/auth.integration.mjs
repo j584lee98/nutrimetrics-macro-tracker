@@ -352,6 +352,68 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
     assert.equal(response.status, 201);
     return response.json();
   };
+  const refreshPath = "/api/foods/import";
+  const refreshInput = { fdcId: 124, refresh: true };
+  assert.equal((await request(refreshPath, { body: refreshInput })).status, 401);
+  assert.equal((await request(refreshPath, { cookie, origin: "https://evil.example", body: refreshInput })).status, 403);
+  assert.equal((await request(refreshPath, { cookie, body: { fdcId: 124, refresh: "yes" } })).status, 400);
+  assert.equal((await request(refreshPath, { cookie, body: refreshInput })).status, 404);
+  const refreshFood = await (await request(refreshPath, { cookie, body: { fdcId: 124 } })).json();
+  assert.equal(refreshFood.nutrients.find(({ id }) => id === 1003).value, 2);
+  assert.ok(!Number.isNaN(Date.parse((await (await request("/api/foods/cached?q=refreshable", { cookie })).json()).foods[0].lastFetchedAt)));
+  assert.equal((await request(refreshPath, { cookie: secondCookie, body: refreshInput })).status, 404);
+  await prisma.food.update({ where: { id: refreshFood.id }, data: { usdaFetchedAt: null } });
+  let freshness = (await (await request("/api/foods/cached?q=refreshable", { cookie })).json()).foods[0];
+  assert.equal(freshness.lastFetchedAt, null);
+  assert.ok(!Number.isNaN(Date.parse(freshness.cachedAt)));
+  const refreshMeal = await createTestMeal("Refresh snapshot meal", [{
+    foodId: refreshFood.id, quantity: 100, unitLabel: "g", basisPerUnit: 1, basis: "g",
+  }]);
+  const refreshLog = await (await request("/api/daily-log", { cookie, body: {
+    date: "2024-01-03", kind: "meal", id: refreshMeal.id, servings: 1,
+  } })).json();
+  const beforeRefreshLog = (await (await request("/api/daily-log?date=2024-01-03", { cookie })).json()).items;
+  await prisma.foodNutrientOverride.create({ data: {
+    userId: cachedUser.id, foodId: refreshFood.id, nutrientId: 1003, per100Unit: 42,
+  } });
+  assert.equal((await request(refreshPath, { cookie: secondCookie, body: { fdcId: 124 } })).status, 200);
+  const refreshed = await request(refreshPath, { cookie, body: refreshInput });
+  assert.equal(refreshed.status, 200);
+  assert.equal(refreshed.headers.get("cache-control"), "no-store");
+  const refreshedFood = await refreshed.json();
+  assert.equal(refreshedFood.id, refreshFood.id);
+  assert.equal(refreshedFood.nutrients.find(({ id }) => id === 1003).value, 7);
+  assert.equal(refreshedFood.nutrients.find(({ id }) => id === 1005), undefined);
+  assert.equal(refreshedFood.nutrients.find(({ id }) => id === 1004).value, 1);
+  freshness = (await (await request("/api/foods/cached?q=refreshable", { cookie: secondCookie })).json()).foods[0];
+  assert.ok(!Number.isNaN(Date.parse(freshness.lastFetchedAt)));
+  assert.equal(freshness.food.nutrients.find(({ id }) => id === 1003).value, 7);
+  const refreshExport = await (await request("/api/account/export", { cookie })).json();
+  assert.equal(refreshExport.savedUsdaFoods.find(({ id }) => id === refreshFood.id).lastFetchedAt, freshness.lastFetchedAt);
+  assert.equal(refreshExport.meals.find(({ id }) => id === refreshMeal.id).entries[0].food.nutrients.find(({ id }) => id === 1003).value, 7);
+  assert.deepEqual((await (await request("/api/daily-log?date=2024-01-03", { cookie })).json()).items, beforeRefreshLog);
+  assert.equal((await prisma.foodNutrientOverride.findUniqueOrThrow({
+    where: { userId_foodId_nutrientId: { userId: cachedUser.id, foodId: refreshFood.id, nutrientId: 1003 } },
+  })).per100Unit, 42);
+  const failedFood = await (await request(refreshPath, { cookie, body: { fdcId: 125 } })).json();
+  const failedBefore = await prisma.food.findUniqueOrThrow({ where: { id: failedFood.id }, include: { nutrients: true } });
+  assert.equal((await request(refreshPath, { cookie, body: { fdcId: 125, refresh: true } })).status, 404);
+  assert.deepEqual(await prisma.food.findUniqueOrThrow({ where: { id: failedFood.id }, include: { nutrients: true } }), failedBefore);
+  const changingFood = await (await request(refreshPath, { cookie, body: { fdcId: 126 } })).json();
+  const basisMeal = await createTestMeal("Basis conflict meal", [{
+    foodId: changingFood.id, quantity: 100, unitLabel: "g", basisPerUnit: 1, basis: "g",
+  }]);
+  const basisBefore = await prisma.food.findUniqueOrThrow({ where: { id: changingFood.id }, include: { nutrients: true } });
+  const blockedRefresh = await request(refreshPath, { cookie, body: { fdcId: 126, refresh: true } });
+  assert.equal(blockedRefresh.status, 409);
+  assert.match((await blockedRefresh.json()).error, /basis/i);
+  assert.deepEqual(await prisma.food.findUniqueOrThrow({ where: { id: changingFood.id }, include: { nutrients: true } }), basisBefore);
+  assert.equal((await request(`/api/meals/${basisMeal.id}`, { cookie, method: "DELETE" })).status, 204);
+  assert.equal((await (await request(refreshPath, { cookie, body: { fdcId: 126, refresh: true } })).json()).basis, "ml");
+  assert.equal((await request(`/api/meals/${refreshMeal.id}`, { cookie, method: "DELETE" })).status, 204);
+  assert.equal((await request(`/api/daily-log/${refreshLog.id}`, { cookie, method: "DELETE" })).status, 204);
+  await prisma.foodNutrientOverride.deleteMany({ where: { foodId: refreshFood.id } });
+  await prisma.food.deleteMany({ where: { id: { in: [refreshFood.id, failedFood.id, changingFood.id] } } });
   const zeroMeal = await createTestMeal("Zero quantity meal", [zeroDrink]);
   const mixedMeal = await createTestMeal("Mixed quantity meal", [appleEntry, zeroDrink]);
   const partialMeal = await createTestMeal("Missing nutrient meal", [
@@ -1232,5 +1294,6 @@ test("authentication migration preserves existing records", { timeout: 60000 }, 
   assert.equal(membership.quantity, 1);
   assert.deepEqual(await prisma.userUsdaFood.findMany({ select: { userId: true, foodId: true } }), [{ userId: "old-user", foodId: "old-usda" }]);
   assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-usda" } })).usdaDataType, null);
+  assert.equal((await prisma.food.findUniqueOrThrow({ where: { id: "old-usda" } })).usdaFetchedAt, null);
   assert.deepEqual(await prisma.$queryRaw`PRAGMA foreign_key_check`, []);
 });

@@ -17,6 +17,21 @@ globalThis.fetch = async (input, init) => {
     if (id === 909 && attempts === 1) {
       throw new TypeError("fetch failed", { cause: Object.assign(new Error("DNS lookup failed"), { code: "EAI_AGAIN" }) });
     }
+    if ([124, 125, 126].includes(id)) {
+      if (id === 125 && attempts > 1) return new Response("", { status: 404 });
+      return Response.json({
+        fdcId: id,
+        description: id === 124 ? "Refreshable apple" : id === 125 ? "Unavailable refresh" : "Changing basis",
+        dataType: id === 126 && attempts > 1 ? "Branded" : "Foundation",
+        ...(id === 126 && attempts > 1 ? { servingSize: 100, servingSizeUnit: "ml" } : {}),
+        foodNutrients: [
+          { nutrient: { id: 1003, name: "Protein", unitName: "G" }, amount: attempts > 1 ? 7 : 2 },
+          ...(id === 124 && attempts === 1
+            ? [{ nutrient: { id: 1005, name: "Carbohydrates", unitName: "G" }, amount: 3 }]
+            : [{ nutrient: { id: 1004, name: "Fat", unitName: "G" }, amount: 1 }]),
+        ],
+      });
+    }
     if (![123, 456, 789, 909].includes(id)) return new Response("", { status: 404 });
     return Response.json({
       fdcId: id,

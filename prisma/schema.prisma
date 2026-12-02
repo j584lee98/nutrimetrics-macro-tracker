@@ -89,6 +89,7 @@ model Food {
   name              String
   fdcId             Int?                   @unique
   usdaDataType      String?
+  usdaFetchedAt     DateTime?
   ownerId           String?
   nutrientBasis     String                 @default("g")
   portionsJson      String                 @default("[]")

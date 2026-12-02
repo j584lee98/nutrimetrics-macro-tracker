@@ -1,0 +1,1 @@
+ALTER TABLE "Food" ADD COLUMN "usdaFetchedAt" DATETIME;

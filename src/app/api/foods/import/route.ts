@@ -66,10 +66,15 @@ export async function POST(request: Request) {
   if (!isRecord(body) || typeof body.fdcId !== "number" || !Number.isSafeInteger(body.fdcId) || body.fdcId <= 0) {
     return apiError("Invalid food ID.", 400);
   }
+  if (body.refresh !== undefined && typeof body.refresh !== "boolean") return apiError("Invalid refresh request.", 400);
+  const refresh = body.refresh === true;
   const fdcId = body.fdcId;
   const existing = await db.food.findUnique({ where: { fdcId }, include: foodInclude });
   if (existing?.ownerId) return apiError("USDA food is unavailable.", 409);
-  if (existing) {
+  if (refresh && (!existing || !await db.userUsdaFood.findUnique({
+    where: { userId_foodId: { userId, foodId: existing.id } },
+  }))) return apiError("Saved USDA food not found.", 404);
+  if (existing && !refresh) {
     await db.userUsdaFood.upsert({
       where: { userId_foodId: { userId, foodId: existing.id } },
       create: { userId, foodId: existing.id },
@@ -122,13 +127,24 @@ export async function POST(request: Request) {
     const food = await db.$transaction(async (tx) => {
       const found = await tx.food.findUnique({ where: { fdcId }, include: foodInclude });
       if (found?.ownerId) throw new Error("USDA food ID conflicts with a private food.");
-      if (found) {
+      if (refresh && (!found || !await tx.userUsdaFood.findUnique({
+        where: { userId_foodId: { userId, foodId: found.id } },
+      }))) return "not-found";
+      if (found && !refresh) {
         await tx.userUsdaFood.upsert({
           where: { userId_foodId: { userId, foodId: found.id } },
           create: { userId, foodId: found.id },
           update: {},
         });
         return found;
+      }
+      if (found && found.nutrientBasis !== details.basis) {
+        const [entries, overrides] = await Promise.all([
+          tx.mealEntry.findMany({ where: { foodId: found.id }, select: { basis: true } }),
+          tx.foodNutrientOverride.count({ where: { foodId: found.id } }),
+        ]);
+        if (overrides > 0 || entries.some(({ basis }) =>
+          details.basis === "unknown" || basis !== details.basis)) return "basis-conflict";
       }
       for (const nutrient of details.nutrients) {
         const stored = await tx.nutrient.upsert({
@@ -140,6 +156,20 @@ export async function POST(request: Request) {
           throw new Error(`Inconsistent unit for USDA nutrient ${nutrient.id}.`);
         }
       }
+      if (found) {
+        await tx.foodNutrient.deleteMany({ where: { foodId: found.id } });
+        return tx.food.update({
+          where: { id: found.id },
+          data: {
+            name: details.name, usdaDataType: details.dataType, nutrientBasis: details.basis,
+            portionsJson: JSON.stringify(details.portions), usdaFetchedAt: new Date(),
+            nutrients: { create: details.nutrients.map((nutrient) => ({
+              nutrientId: nutrient.id, per100Unit: nutrient.value, derivation: nutrient.derivation,
+            })) },
+          },
+          include: foodInclude,
+        });
+      }
       const created = await tx.food.create({
         data: {
           fdcId,
@@ -147,6 +177,7 @@ export async function POST(request: Request) {
           usdaDataType: details.dataType,
           nutrientBasis: details.basis,
           portionsJson: JSON.stringify(details.portions),
+          usdaFetchedAt: new Date(),
           savedBy: { create: { userId } },
           nutrients: { create: details.nutrients.map((nutrient) => ({
             nutrientId: nutrient.id, per100Unit: nutrient.value, derivation: nutrient.derivation,
@@ -156,9 +187,11 @@ export async function POST(request: Request) {
       });
       return created;
     });
+    if (food === "not-found") return apiError("Saved USDA food not found.", 404);
+    if (food === "basis-conflict") return apiError("USDA changed this food's nutrient basis. Refresh is blocked because saved meal entries or nutrient overrides may use the old basis.", 409);
     return Response.json(toBuilderFood(food), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+    if (!refresh && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const food = await db.food.findUnique({ where: { fdcId }, include: foodInclude });
       if (food && !food.ownerId) {
         await db.userUsdaFood.upsert({

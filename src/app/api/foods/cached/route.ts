@@ -34,6 +34,7 @@ export async function GET(request: Request) {
   return Response.json({
     foods: foods.slice(0, PAGE_SIZE).map((food) => ({
       food: toBuilderFood(food), dataType: food.usdaDataType, cachedAt: food.createdAt.toISOString(),
+      lastFetchedAt: food.usdaFetchedAt?.toISOString() ?? null,
     })),
     hasMore: foods.length > PAGE_SIZE,
   }, { headers: { "Cache-Control": "no-store" } });

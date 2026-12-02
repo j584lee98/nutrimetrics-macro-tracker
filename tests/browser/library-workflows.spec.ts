@@ -98,9 +98,27 @@ test("USDA search explains persistent DNS failures", async ({ page }) => {
   await expect(page.locator(".food-suggestions").getByRole("button", { name: "Retry USDA search" })).toBeVisible();
 });
 
-test("daily log edits, duplicates, recent foods, and previous-day copies use snapshots", async ({ page }) => {
+test("saved food refresh and daily log shortcuts preserve snapshots", async ({ page }) => {
   await signUp(page);
   const origin = new URL(page.url()).origin;
+  expect((await page.request.post("/api/foods/import", {
+    headers: { origin }, data: { fdcId: 124 },
+  })).status()).toBe(200);
+  await page.goto("/foods");
+  await page.getByLabel("Search foods").fill("refreshable");
+  await page.getByRole("button", { name: "Search foods" }).click();
+  const saved = page.getByRole("region", { name: "Saved USDA foods" });
+  const result = saved.locator("article").filter({ hasText: "Refreshable apple" });
+  await expect(result).toContainText(/last fetched \d{4}-\d{2}-\d{2} UTC/);
+  await expect(saved).toContainText("Existing food-log snapshots stay unchanged");
+  await result.getByText("View cached nutrients").click();
+  await expect(result.getByRole("row", { name: /Protein/ })).toContainText("2.0");
+  await result.getByRole("button", { name: "Refresh Refreshable apple from USDA" }).click();
+  await expect(saved.getByRole("status")).toContainText("was refreshed from USDA");
+  const updated = saved.locator("article").filter({ hasText: "Refreshable apple" });
+  await updated.getByText("View cached nutrients").click();
+  await expect(updated.getByRole("row", { name: /Protein/ })).toContainText("7.0");
+  await page.goto("/dashboard");
   const foodResponse = await page.request.post("/api/custom-foods", {
     headers: { origin },
     data: { name: "Quick food", amount: 100, unit: "g", nutrients: [{ id: 1003, value: 10 }] },

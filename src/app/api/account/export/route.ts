@@ -105,7 +105,7 @@ export async function GET(request: Request) {
       },
       customFoods: customFoods.map((food) => preciseFood(toBuilderFood(food))),
       savedUsdaFoods: savedUsdaFoods.map((food) => ({
-        ...preciseFood(toBuilderFood(food)), dataType: food.usdaDataType, cachedAt: food.createdAt,
+        ...preciseFood(toBuilderFood(food)), dataType: food.usdaDataType, cachedAt: food.createdAt, lastFetchedAt: food.usdaFetchedAt,
       })),
       nutrientOverrides: nutrientOverrides.map(({ name, unit, ...override }) => {
         if (!Number.isFinite(override.per100Unit)) throw new Error("Invalid stored nutrient override.");
