@@ -83,6 +83,7 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .lookup-heading { max-width: 900px; margin: 45px auto 28px; }
 .lookup-heading h1 { margin: 10px 0; font-size: clamp(32px, 4vw, 46px); letter-spacing: -1.5px; }
 .search-panel { max-width: 900px; margin: 0 auto; padding: 38px; border: 1px solid var(--line); border-radius: 12px; background: white; }
+.account-data { margin-top: 24px; }
 .daily-tracker h3 { margin: 24px 0 8px; font-size: 15px; }
 .daily-section { padding-top: 8px; margin-top: 24px; border-top: 1px solid var(--line); }
 .daily-snapshot { flex-basis: 100%; }

@@ -4,6 +4,7 @@ import { AppNav } from "@/app/components/app-nav";
 import { NutrientOptions } from "@/app/components/nutrient-options";
 import { FoodTypeOptions } from "@/app/components/food-type-filter";
 import { DeleteAccount } from "@/app/components/delete-account";
+import { ExportData } from "@/app/components/export-data";
 import { auth } from "@/lib/auth";
 import { getNutrientPreferenceState, nutrientGroups } from "@/lib/nutrient-preferences";
 import { getFoodTypePreferences } from "@/lib/food-type-preferences";
@@ -20,6 +21,7 @@ export default async function OptionsPage() {
     <div className="lookup-heading"><h1>Options</h1></div>
     <FoodTypeOptions initial={foodTypes} />
     <NutrientOptions groups={nutrientGroups} initial={columns} hiddenCount={hiddenCount} />
+    <ExportData />
     <DeleteAccount />
   </main>;
 }

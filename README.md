@@ -58,6 +58,8 @@ Back up the database before upgrades or migrations. To import an existing databa
 
 For older databases, back up before migrating. The meal-builder migration removes meal dates and requires unique meal names per user; rename duplicates, including Unicode-equivalent names, before migrating. The plan-serving migration assigns one serving to each existing plan meal. Existing accounts with unverified email addresses must verify before they can sign in.
 
+Signed-in users can download a JSON export or request account deletion from Options. Deletion requires a password and email confirmation in the signed-in browser; existing backups and downloaded files are not erased. The export contains profile data, stored preferences, foods, meals, plans, nutrient overrides, and food-log snapshots; it excludes credentials and sessions. `null` preferences indicate app defaults. The export is not a database backup and cannot currently be imported.
+
 ## Commands
 
 | Command | Purpose |

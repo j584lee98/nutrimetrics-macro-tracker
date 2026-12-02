@@ -1,11 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth-client";
 
 export function DeleteAccount() {
-  const router = useRouter();
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -33,10 +31,11 @@ export function DeleteAccount() {
     }
   }
 
-  return <section className="search-panel" aria-labelledby="delete-account-heading">
+  return <section className="search-panel account-data" aria-labelledby="delete-account-heading">
     <p className="eyebrow">ACCOUNT</p>
     <h2 id="delete-account-heading">Delete your account.</h2>
     <p className="auth-description">This permanently deletes your account and associated meals, plans, custom foods, preferences, and food log after you confirm by email. Open the confirmation link in this signed-in browser.</p>
+    <p className="auth-description">Existing backups and files you have downloaded may retain copies of your data.</p>
     <form className="auth-form" onSubmit={submit}>
       <label>Confirm your password<input type="password" autoComplete="current-password" maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
       {error && <p className="form-error" role="alert">{error}</p>}

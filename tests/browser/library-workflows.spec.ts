@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 async function findEmailUrl(email: string, subject: string) {
   const sinkUrl = process.env.MOCK_EMAILS_URL;
@@ -124,6 +125,14 @@ test("password recovery and account deletion work from account settings", async 
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/options");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download JSON" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("nutrimetrics-export.json");
+  const downloadPath = await download.path();
+  const exported = JSON.parse(await readFile(downloadPath, "utf8")) as { profile: { email: string } };
+  expect(exported.profile.email).toBe(email);
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByLabel("Confirm your password").fill("browser-new-password-456");
   await page.getByRole("button", { name: "Request account deletion" }).click();

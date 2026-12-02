@@ -949,6 +949,63 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(`/api/meals/${otherMeal.id}`, { cookie, method: "DELETE" })).status, 204);
   assert.deepEqual(await (await request("/api/meal-plans", { cookie })).json(), []);
 
+  const exportFoodResponse = await request(customPath, { cookie, body: { ...customInput, name: "Export food" } });
+  assert.equal(exportFoodResponse.status, 201);
+  const exportFood = await exportFoodResponse.json();
+  const preciseAmount = 1.2345678901234567;
+  const exportMeal = await createTestMeal("Export meal", [{
+    foodId: exportFood.id, quantity: preciseAmount, unitLabel: "slice", basisPerUnit: preciseAmount, basis: "unit",
+  }]);
+  const exportPlanResponse = await request("/api/meal-plans", { cookie, body: {
+    name: "Export plan", meals: [{ mealId: exportMeal.id, quantity: preciseAmount }],
+  } });
+  assert.equal(exportPlanResponse.status, 201);
+  const exportPlan = await exportPlanResponse.json();
+  const exportLogResponse = await request("/api/daily-log", { cookie, body: {
+    date: "2024-02-29", kind: "meal", id: exportMeal.id, servings: 2,
+  } });
+  assert.equal(exportLogResponse.status, 201);
+  const exportLog = await exportLogResponse.json();
+  await prisma.$executeRaw`UPDATE "Food" SET "defaultAmount" = CAST(${String(preciseAmount)} AS REAL) WHERE "id" = ${exportFood.id}`;
+  await prisma.$executeRaw`UPDATE "FoodNutrient" SET "per100g" = CAST(${String(preciseAmount)} AS REAL)
+    WHERE "foodId" = ${exportFood.id} AND "nutrientId" = 1003`;
+  await prisma.foodNutrientOverride.create({ data: {
+    userId: firstUser.id, foodId: apple.id, nutrientId: 1003, per100Unit: 4,
+  } });
+
+  assert.equal((await request("/api/account/export")).status, 401);
+  const exportResponse = await request("/api/account/export", { cookie });
+  assert.equal(exportResponse.status, 200);
+  assert.equal(exportResponse.headers.get("cache-control"), "no-store");
+  assert.match(exportResponse.headers.get("content-disposition"), /attachment;.*nutrimetrics-export\.json/);
+  const exported = await exportResponse.json();
+  assert.equal(exported.formatVersion, 1);
+  assert.equal(exported.profile.email, "test@example.com");
+  assert.equal(exported.preferences.dailyGoals["1003"], goals[1003]);
+  assert.ok(exported.preferences.nutrients.some((nutrient) => nutrient.id === 1003));
+  assert.deepEqual(exported.preferences.foodTypes, allTypes);
+  const exportedFood = exported.customFoods.find((food) => food.id === exportFood.id);
+  assert.equal(exportedFood.defaultAmount, preciseAmount);
+  assert.equal(exportedFood.nutrients.find((nutrient) => nutrient.id === 1003).value, preciseAmount);
+  assert.ok(exported.savedUsdaFoods.some((food) => food.id === apple.id));
+  assert.deepEqual(exported.nutrientOverrides.map(({ foodId, nutrientId, per100Unit }) =>
+    ({ foodId, nutrientId, per100Unit })), [{ foodId: apple.id, nutrientId: 1003, per100Unit: 4 }]);
+  const exportedMeal = exported.meals.find((item) => item.id === exportMeal.id);
+  assert.equal(exportedMeal.entries[0].quantity, preciseAmount);
+  assert.equal(exportedMeal.entries[0].basisPerUnit, preciseAmount);
+  assert.equal(exportedMeal.entries[0].food.nutrients.find((nutrient) => nutrient.id === 1003).value, preciseAmount);
+  assert.deepEqual(exported.plans.find((item) => item.id === exportPlan.id).meals,
+    [{ mealId: exportMeal.id, quantity: preciseAmount }]);
+  const exportedSnapshot = exported.foodLog.find((item) => item.id === exportLog.id).snapshot;
+  assert.equal(exportedSnapshot.meal.name, "Export meal");
+  assert.equal(exportedSnapshot.meal.entries[0].food.nutrients.find((nutrient) => nutrient.id === 1003).value, 300);
+  assert.doesNotMatch(JSON.stringify(exported), /"password"|"passwordHash"|"sessions"|"accounts"/);
+  assert.ok(!JSON.stringify(exported).includes("Private"));
+  const secondExport = await (await request("/api/account/export", { cookie: secondCookie })).json();
+  assert.equal(secondExport.profile.email, "second@example.com");
+  assert.ok(secondExport.customFoods.some((food) => food.id === privateFood.id));
+  assert.ok(!JSON.stringify(secondExport).includes("Export food"));
+
   const duplicate = await request("/api/auth/sign-up/email", {
     body: { name: "Other", email: "test@example.com", password },
   });
@@ -1005,6 +1062,14 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.ok(deleted.status >= 300 && deleted.status < 400,
     `Account deletion link failed: ${deleted.status} ${await deleted.text()} (${deletionUrl})`);
   assert.equal(await prisma.user.findUnique({ where: { email: "test@example.com" } }), null);
+  assert.equal(await prisma.food.findUnique({ where: { id: exportFood.id } }), null);
+  assert.equal(await prisma.meal.findUnique({ where: { id: exportMeal.id } }), null);
+  assert.equal(await prisma.mealPlan.findUnique({ where: { id: exportPlan.id } }), null);
+  assert.equal(await prisma.foodLog.findUnique({ where: { id: exportLog.id } }), null);
+  assert.equal(await prisma.foodNutrientOverride.count({ where: { userId: firstUser.id } }), 0);
+  assert.equal(await prisma.session.count({ where: { userId: firstUser.id } }), 0);
+  assert.ok(await prisma.food.findUnique({ where: { id: privateFood.id } }));
+  assert.ok(await prisma.food.findUnique({ where: { id: apple.id } }));
 });
 
 test("meal migration rolls back when legacy names conflict", { timeout: 60000 }, async (t) => {
