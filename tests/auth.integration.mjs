@@ -678,6 +678,9 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal(savedFoodLog.status, 201);
   const mealLogId = (await savedMealLog.json()).id;
   const foodLogId = (await savedFoodLog.json()).id;
+  for (const id of [mealLogId, foodLogId]) {
+    assert.equal(JSON.parse((await prisma.foodLog.findUniqueOrThrow({ where: { id } })).snapshot).schemaVersion, 1);
+  }
   const logResponse = await request(logUrl, { cookie });
   assert.equal(logResponse.headers.get("cache-control"), "no-store");
   const logged = await logResponse.json();
@@ -798,6 +801,91 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   assert.equal((await request(`/api/daily-log/${foodLogId}`, { cookie, method: "DELETE" })).status, 204);
   assert.equal((await request(`/api/daily-log/${revisedLogId}`, { cookie, method: "DELETE" })).status, 204);
   assert.deepEqual((await (await request(logUrl, { cookie })).json()).items, []);
+
+  const legacyFood = {
+    kind: "food",
+    servings: 1,
+    meal: {
+      id: "legacy-food", name: "Legacy food", entries: [{
+        key: "legacy-food", quantity: 1.2345678901234567, unitLabel: "g", basisPerUnit: 1, basis: "g",
+        food: {
+          id: "legacy-food", fdcId: null, name: "Legacy food", basis: "g", portions: [],
+          defaultAmount: 100, defaultUnit: "g",
+          nutrients: [{ id: 1003, name: "Protein", unit: "g", value: 12.345678901234567, derivation: null }],
+        },
+      }],
+    },
+  };
+  const legacyMeal = {
+    kind: "meal", servings: 1.5,
+    meal: { ...legacyFood.meal, id: "legacy-meal", name: "Legacy meal" },
+  };
+  const legacyDate = "2020-05-01";
+  const legacyFoodId = randomUUID();
+  const legacyMealId = randomUUID();
+  const legacyFoodJson = JSON.stringify(legacyFood);
+  const legacyMealJson = JSON.stringify(legacyMeal);
+  await prisma.foodLog.createMany({ data: [
+    { id: legacyFoodId, userId: logUserId, date: legacyDate, snapshot: legacyFoodJson },
+    { id: legacyMealId, userId: logUserId, date: legacyDate, snapshot: legacyMealJson },
+  ] });
+  const legacyResult = await (await request(`/api/daily-log?date=${legacyDate}`, { cookie })).json();
+  assert.deepEqual(legacyResult.items.find(({ id }) => id === legacyFoodId).snapshot, { ...legacyFood, schemaVersion: 1 });
+  assert.deepEqual(legacyResult.items.find(({ id }) => id === legacyMealId).snapshot, { ...legacyMeal, schemaVersion: 1 });
+  assert.deepEqual(legacyResult.recentFoods.find(({ id }) => id === legacyFoodId).snapshot, { ...legacyFood, schemaVersion: 1 });
+  const legacyExport = await (await request("/api/account/export", { cookie })).json();
+  assert.deepEqual(legacyExport.foodLog.find(({ id }) => id === legacyFoodId).snapshot, { ...legacyFood, schemaVersion: 1 });
+  assert.equal((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyFoodId } })).snapshot, legacyFoodJson);
+  assert.equal((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyMealId } })).snapshot, legacyMealJson);
+
+  const legacyTarget = "2020-05-02";
+  const legacyDuplicate = await request(`/api/daily-log/${legacyFoodId}/copy`, { cookie, body: { date: legacyTarget } });
+  assert.equal(legacyDuplicate.status, 201);
+  const legacyDuplicateId = (await legacyDuplicate.json()).id;
+  assert.equal((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyDuplicateId } })).snapshot, legacyFoodJson);
+  assert.deepEqual(await (await request(copyDayPath, { cookie, body: { date: legacyTarget } })).json(), { count: 2 });
+  const legacyCopies = await prisma.foodLog.findMany({ where: { userId: logUserId, date: legacyTarget } });
+  assert.equal(legacyCopies.length, 3);
+  assert.equal(legacyCopies.filter(({ snapshot }) => snapshot === legacyFoodJson).length, 2);
+  assert.equal(legacyCopies.filter(({ snapshot }) => snapshot === legacyMealJson).length, 1);
+  const legacyCopiedResult = await (await request(`/api/daily-log?date=${legacyTarget}`, { cookie })).json();
+  assert.ok(legacyCopiedResult.items.every(({ snapshot }) => snapshot.schemaVersion === 1));
+  const editedLegacyAmount = 7.654321098765432;
+  assert.equal((await request(`/api/daily-log/${legacyFoodId}`, { cookie, method: "PUT", body: { value: editedLegacyAmount } })).status, 204);
+  assert.equal((await request(`/api/daily-log/${legacyMealId}`, { cookie, method: "PUT", body: { value: 2 } })).status, 204);
+  const upgradedFood = JSON.parse((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyFoodId } })).snapshot);
+  const upgradedMeal = JSON.parse((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyMealId } })).snapshot);
+  assert.deepEqual(upgradedFood, {
+    ...legacyFood, schemaVersion: 1,
+    meal: { ...legacyFood.meal, entries: [{ ...legacyFood.meal.entries[0], quantity: editedLegacyAmount }] },
+  });
+  assert.deepEqual(upgradedMeal, { ...legacyMeal, schemaVersion: 1, servings: 2 });
+  assert.equal((await prisma.foodLog.findUniqueOrThrow({ where: { id: legacyDuplicateId } })).snapshot, legacyFoodJson);
+  await prisma.foodLog.deleteMany({ where: { userId: logUserId, date: { in: [legacyDate, legacyTarget] } } });
+
+  const invalidDate = "2030-01-01";
+  const invalidId = randomUUID();
+  await prisma.foodLog.createMany({ data: [
+    { id: invalidId, userId: logUserId, date: invalidDate, snapshot: JSON.stringify({ ...legacyMeal, schemaVersion: 2 }) },
+    { id: randomUUID(), userId: logUserId, date: invalidDate, snapshot: legacyMealJson },
+  ] });
+  assert.equal((await request(`/api/daily-log?date=${invalidDate}`, { cookie })).status, 500);
+  assert.equal((await request("/api/account/export", { cookie })).status, 500);
+  assert.equal((await request(`/api/daily-log/${invalidId}`, { cookie, method: "PUT", body: { value: 2 } })).status, 500);
+  assert.equal((await request(`/api/daily-log/${invalidId}/copy`, { cookie, body: { date: "2030-01-02" } })).status, 500);
+  assert.equal((await request(copyDayPath, { cookie, body: { date: "2030-01-02" } })).status, 500);
+  assert.equal(await prisma.foodLog.count({ where: { userId: logUserId, date: "2030-01-02" } }), 0);
+  for (const schemaVersion of [0, null, "1"]) {
+    await prisma.foodLog.update({ where: { id: invalidId }, data: { snapshot: JSON.stringify({ ...legacyMeal, schemaVersion }) } });
+    assert.equal((await request(`/api/daily-log?date=${invalidDate}`, { cookie })).status, 500);
+  }
+  await prisma.foodLog.update({ where: { id: invalidId }, data: {
+    snapshot: JSON.stringify({ ...legacyMeal, schemaVersion: 1, meal: { ...legacyMeal.meal, entries: [] } }),
+  } });
+  assert.equal((await request(`/api/daily-log?date=${invalidDate}`, { cookie })).status, 500);
+  await prisma.foodLog.update({ where: { id: invalidId }, data: { snapshot: "{invalid json" } });
+  assert.equal((await request(`/api/daily-log/${invalidId}/copy`, { cookie, body: { date: "2030-01-02" } })).status, 500);
+  await prisma.foodLog.deleteMany({ where: { userId: logUserId, date: invalidDate } });
 
   const customPath = "/api/custom-foods";
   const customInput = { name: "Test custom bread", amount: 2, unit: "slice", nutrients: [{ id: 1003, value: 6 }, { id: 1004, value: 0 }] };

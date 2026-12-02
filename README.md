@@ -62,6 +62,8 @@ Signed-in users can download a JSON export or request account deletion from Opti
 
 The daily tracker can edit logged amounts or servings, duplicate entries, append the previous day's log, and log recently used individual foods again. These actions use the stored snapshots, even if the original food or meal has changed or been deleted.
 
+New food-log snapshots use `schemaVersion: 1`. Unversioned legacy snapshots are read as version 1 without rewriting stored history; edits write version 1, while copies retain the original JSON. Unknown versions are rejected. Future schema changes must retain legacy readers and update the recent-food query for any changed stored paths.
+
 Saved USDA search results show when data was last fetched, or an unknown fetch date for older records. Refresh them from Food lookup; the shared cache and live meal and plan totals may change for all users, but logged snapshots do not. A refresh is blocked if a changed nutrient basis conflicts with saved meal entries or overrides.
 
 ## Commands

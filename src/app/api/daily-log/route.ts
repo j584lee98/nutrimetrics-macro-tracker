@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { apiError, checkMutationOrigin, getUserId, isRecord, readJson, validName } from "@/lib/meal-plan-api";
 import { foodInclude, mealInclude, toBuilderFood, toBuilderMeal } from "@/lib/builder-food";
-import { parseGoals, parseSnapshot, validLogDate, type LogSnapshot } from "@/lib/daily-log";
+import { LOG_SNAPSHOT_VERSION, parseGoals, parseSnapshot, validLogDate, type LogSnapshot } from "@/lib/daily-log";
 import { defaultNutrients } from "@/lib/meal-builder";
 
 export async function GET(request: Request) {
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       const amounts = await tx.$queryRaw<{ id: string; quantity: number; basisPerUnit: number }[]>`
         SELECT "id", "quantity", "basisPerUnit" FROM "MealEntry" WHERE "mealId" = ${id}
       `;
-      snapshot = { kind: "meal", meal: toBuilderMeal(meal, userId, new Map(amounts.map((entry) => [entry.id, entry]))), servings: body.servings };
+      snapshot = { schemaVersion: LOG_SNAPSHOT_VERSION, kind: "meal", meal: toBuilderMeal(meal, userId, new Map(amounts.map((entry) => [entry.id, entry]))), servings: body.servings };
     } else {
       if (typeof body.quantity !== "number" || !Number.isFinite(body.quantity) || body.quantity < 0 ||
           typeof body.basisPerUnit !== "number" || !Number.isFinite(body.basisPerUnit) || body.basisPerUnit <= 0 ||
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       const food = await tx.food.findFirst({ where: { id, OR: [{ ownerId: userId }, { ownerId: null }] }, include: foodInclude });
       if (!food) return "not-found";
       if (food.nutrientBasis !== body.basis && !(food.nutrientBasis === "unknown" && body.basis !== "unit")) return "invalid";
-      snapshot = { kind: "food", servings: 1, meal: { id: food.id, name: food.name, entries: [{
+      snapshot = { schemaVersion: LOG_SNAPSHOT_VERSION, kind: "food", servings: 1, meal: { id: food.id, name: food.name, entries: [{
         key: food.id, food: toBuilderFood(food), quantity: body.quantity, unitLabel: body.unitLabel.trim(),
         basisPerUnit: body.basisPerUnit, basis: body.basis,
       }] } };
