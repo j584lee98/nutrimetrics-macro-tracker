@@ -44,7 +44,17 @@ jobs:
       USDA_API_KEY: ci-test-key
     steps:
       - uses: actions/checkout@v4
+      - name: Start dynamically addressed services first
+        run: docker compose up -d --wait redis mailpit
       - run: docker compose up --build -d --wait
+      - name: Verify trusted proxy address
+        run: |
+          caddy_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q caddy)")
+          trusted_ip=$(docker compose exec -T app printenv TRUSTED_PROXY_IPS | tr -d '\r\n')
+          if [ -z "$caddy_ip" ] || [ "$caddy_ip" != "$trusted_ip" ]; then
+            echo "Caddy address does not match the app's trusted proxy."
+            exit 1
+          fi
       - name: Verify the app and persisted session
         run: |
           curl --fail --silent --show-error --insecure --retry 20 --retry-connrefused --retry-delay 1 \
@@ -66,9 +76,11 @@ jobs:
           docker compose up -d --wait
           curl --fail --silent --show-error --insecure -b /tmp/nutrimetrics-cookie \
             https://localhost/api/auth/get-session | jq -e '.user.email == "container@example.test"'
-      - name: Show container logs on failure
+      - name: Show container diagnostics on failure
         if: failure()
-        run: docker compose logs app
+        run: |
+          docker compose ps -a
+          docker compose logs app caddy redis mailpit
       - name: Stop container
         if: always()
         run: docker compose down

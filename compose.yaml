@@ -61,6 +61,7 @@ services:
   mailpit:
     image: axllent/mailpit:v1.27
     profiles: ["email-test"]
+    command: ["--smtp-auth-allow-insecure"]
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
     ports:
@@ -81,3 +82,5 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+          ip_range: 172.30.0.128/25

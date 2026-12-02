@@ -50,9 +50,9 @@ docker compose up --build -d
 docker compose logs -f app
 ```
 
-Caddy manages HTTPS; the app is also bound to `127.0.0.1:${APP_PORT:-3000}`. Compose supplies Redis and applies Prisma migrations on startup. Recreate containers after changing `.env`. `docker compose down -v` deletes the persistent volumes.
+Caddy manages HTTPS; the app is also bound to `127.0.0.1:${APP_PORT:-3000}`. Compose supplies Redis and applies Prisma migrations on startup. Recreate containers after changing `.env`. After updating Compose networking, run `docker compose down` and `docker compose up -d` to recreate the network without deleting volumes. `docker compose down -v` deletes the persistent volumes.
 
-For a local email sink, set `COMPOSE_PROFILES=email-test`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_USER=test`, and `SMTP_PASSWORD=test`; Mailpit is available at http://localhost:8025.
+For a local email sink, set `COMPOSE_PROFILES=email-test`, `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_USER=test`, and `SMTP_PASSWORD=test`; Mailpit is available at http://localhost:8025. It accepts any credentials over plaintext and is for testing only.
 
 ## Database
 
