@@ -650,6 +650,88 @@ test("accounts and database-backed sessions work end to end", { timeout: 60000 }
   const afterDeletion = (await (await request(logUrl, { cookie })).json()).items;
   assert.deepEqual(afterDeletion.filter(({ id }) => id !== revisedLogId), logged.items);
   assert.deepEqual(afterDeletion.find(({ id }) => id === revisedLogId), revisedLog);
+
+  const copyPath = `/api/daily-log/${foodLogId}/copy`;
+  const targetDate = "2024-03-01";
+  assert.equal((await request(copyPath, { body: { date: targetDate } })).status, 401);
+  assert.equal((await request(copyPath, { cookie: secondCookie, body: { date: targetDate } })).status, 404);
+  assert.equal((await request(copyPath, { cookie, origin: "https://evil.example", body: { date: targetDate } })).status, 403);
+  assert.equal((await request(copyPath, { cookie, body: { date: "2024-02-30" } })).status, 400);
+  const duplicateFood = await request(copyPath, { cookie, body: { date: targetDate } });
+  assert.equal(duplicateFood.status, 201);
+  const duplicateFoodId = (await duplicateFood.json()).id;
+  assert.notEqual(duplicateFoodId, foodLogId);
+  const copiedFood = (await (await request(`/api/daily-log?date=${targetDate}`, { cookie })).json()).items[0];
+  assert.deepEqual(copiedFood.snapshot, logged.items.find(({ id }) => id === foodLogId).snapshot);
+
+  assert.equal((await request(`/api/daily-log/${mealLogId}`, { method: "PUT", body: { value: 2 } })).status, 401);
+  assert.equal((await request(`/api/daily-log/${mealLogId}`, { cookie: secondCookie, method: "PUT", body: { value: 2 } })).status, 404);
+  assert.equal((await request(`/api/daily-log/${mealLogId}`, { cookie, origin: "https://evil.example", method: "PUT", body: { value: 2 } })).status, 403);
+  for (const value of [-1, 0, 0.0000001, 100000001]) {
+    assert.equal((await request(`/api/daily-log/${mealLogId}`, { cookie, method: "PUT", body: { value } })).status, 400);
+  }
+  assert.equal((await request(`/api/daily-log/${foodLogId}`, { cookie, method: "PUT", body: { value: -1 } })).status, 400);
+  const preciseLogAmount = 1.2345678901234567;
+  assert.equal((await request(`/api/daily-log/${mealLogId}`, { cookie, method: "PUT", body: { value: preciseLogAmount } })).status, 204);
+  assert.equal((await request(`/api/daily-log/${foodLogId}`, { cookie, method: "PUT", body: { value: preciseLogAmount } })).status, 204);
+  assert.equal((await (await request(logUrl, { cookie })).json()).items.find(({ id }) => id === foodLogId).snapshot.meal.entries[0].quantity, preciseLogAmount);
+  assert.equal((await request(`/api/daily-log/${foodLogId}`, { cookie, method: "PUT", body: { value: 0 } })).status, 204);
+  const edited = (await (await request(logUrl, { cookie })).json()).items;
+  assert.deepEqual(edited.find(({ id }) => id === mealLogId).snapshot, {
+    ...logged.items.find(({ id }) => id === mealLogId).snapshot, servings: preciseLogAmount,
+  });
+  const editedFood = edited.find(({ id }) => id === foodLogId).snapshot;
+  assert.equal(editedFood.meal.entries[0].quantity, 0);
+  assert.equal(editedFood.meal.entries[0].food.nutrients[0].value, 10);
+  assert.deepEqual((await (await request(`/api/daily-log?date=${targetDate}`, { cookie })).json()).items[0].snapshot, copiedFood.snapshot);
+
+  const copyDayPath = "/api/daily-log/copy-previous";
+  assert.equal((await request(copyDayPath, { body: { date: targetDate } })).status, 401);
+  assert.equal((await request(copyDayPath, { cookie, origin: "https://evil.example", body: { date: targetDate } })).status, 403);
+  assert.equal((await request(copyDayPath, { cookie, body: { date: "0001-01-01" } })).status, 400);
+  assert.deepEqual(await (await request(copyDayPath, { cookie, body: { date: "0001-01-02" } })).json(), { count: 0 });
+  assert.deepEqual(await (await request(copyDayPath, { cookie, body: { date: "2023-03-01" } })).json(), { count: 0 });
+  assert.deepEqual(await (await request(copyDayPath, { cookie: secondCookie, body: { date: targetDate } })).json(), { count: 0 });
+  const copiedDay = await request(copyDayPath, { cookie, body: { date: targetDate } });
+  assert.equal(copiedDay.status, 200);
+  assert.deepEqual(await copiedDay.json(), { count: 3 });
+  const targetLog = await (await request(`/api/daily-log?date=${targetDate}`, { cookie })).json();
+  assert.equal(targetLog.items.length, 4);
+  assert.deepEqual(targetLog.items.find(({ id }) => id === duplicateFoodId).snapshot, copiedFood.snapshot);
+  for (const original of edited) {
+    assert.ok(targetLog.items.some((item) => item.id !== original.id &&
+      JSON.stringify(item.snapshot) === JSON.stringify(original.snapshot)));
+  }
+  assert.equal(targetLog.recentFoods.length, 1);
+  assert.equal(targetLog.recentFoods[0].snapshot.meal.entries[0].food.id, logFood.id);
+  assert.deepEqual((await (await request(`/api/daily-log?date=${targetDate}`, { cookie: secondCookie })).json()).recentFoods, []);
+  for (const item of targetLog.items) {
+    assert.equal((await request(`/api/daily-log/${item.id}`, { cookie, method: "DELETE" })).status, 204);
+  }
+
+  const { userId: logUserId } = await prisma.foodLog.findUniqueOrThrow({ where: { id: foodLogId }, select: { userId: true } });
+  const recentIds = Array.from({ length: 12 }, () => randomUUID());
+  const recentLogs = recentIds.map((id, index) => {
+    const snapshot = structuredClone(copiedFood.snapshot);
+    snapshot.meal.entries[0].food.id = `recent-food-${index}`;
+    snapshot.meal.entries[0].quantity = index;
+    return { id, userId: logUserId, date: "2024-01-01", snapshot: JSON.stringify(snapshot), createdAt: new Date(Date.UTC(2099, 0, index + 1)) };
+  });
+  const latestSnapshot = structuredClone(copiedFood.snapshot);
+  latestSnapshot.meal.entries[0].food.id = "recent-food-0";
+  latestSnapshot.meal.entries[0].quantity = 99;
+  const latestId = randomUUID();
+  await prisma.foodLog.createMany({ data: [...recentLogs, {
+    id: latestId, userId: logUserId, date: "2024-01-01",
+    snapshot: JSON.stringify(latestSnapshot), createdAt: new Date(Date.UTC(2099, 1, 1)),
+  }] });
+  const recent = (await (await request(logUrl, { cookie })).json()).recentFoods;
+  assert.equal(recent.length, 10);
+  assert.equal(recent[0].id, latestId);
+  assert.equal(recent[0].snapshot.meal.entries[0].quantity, 99);
+  assert.deepEqual(recent.slice(1).map(({ id }) => id), recentIds.slice(3).reverse());
+  await prisma.foodLog.deleteMany({ where: { id: { in: [...recentIds, latestId] } } });
+
   assert.equal((await request(`/api/daily-log/${mealLogId}`, { cookie, method: "DELETE" })).status, 204);
   assert.equal((await request(`/api/daily-log/${foodLogId}`, { cookie, method: "DELETE" })).status, 204);
   assert.equal((await request(`/api/daily-log/${revisedLogId}`, { cookie, method: "DELETE" })).status, 204);

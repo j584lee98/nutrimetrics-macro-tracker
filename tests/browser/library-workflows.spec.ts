@@ -98,6 +98,38 @@ test("USDA search explains persistent DNS failures", async ({ page }) => {
   await expect(page.locator(".food-suggestions").getByRole("button", { name: "Retry USDA search" })).toBeVisible();
 });
 
+test("daily log edits, duplicates, recent foods, and previous-day copies use snapshots", async ({ page }) => {
+  await signUp(page);
+  const origin = new URL(page.url()).origin;
+  const foodResponse = await page.request.post("/api/custom-foods", {
+    headers: { origin },
+    data: { name: "Quick food", amount: 100, unit: "g", nutrients: [{ id: 1003, value: 10 }] },
+  });
+  expect(foodResponse.status()).toBe(201);
+  const food = await foodResponse.json() as { id: string };
+  const logResponse = await page.request.post("/api/daily-log", {
+    headers: { origin },
+    data: { date: "2024-02-29", kind: "food", id: food.id, quantity: 25, basis: "g", unitLabel: "g", basisPerUnit: 1 },
+  });
+  expect(logResponse.status()).toBe(201);
+  expect((await page.request.delete(`/api/custom-foods/${food.id}`, { headers: { origin } })).status()).toBe(204);
+
+  await page.getByLabel("Date").fill("2024-03-01");
+  await page.getByRole("button", { name: "Log Quick food again" }).click();
+  await expect(page.locator(".meal-list > li")).toHaveCount(1);
+  await page.getByRole("button", { name: "Copy previous day" }).click();
+  await expect(page.locator(".meal-list > li")).toHaveCount(2);
+  await expect(page.getByRole("status").filter({ hasText: "Copied 1 entry" })).toBeVisible();
+  const first = page.locator(".meal-list > li").first();
+  await first.getByRole("button", { name: "Edit Quick food in log" }).click();
+  await first.getByLabel("Amount (g)").fill("40");
+  await first.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("row", { name: /Protein \(g\)/ })).toContainText("6.5");
+  await first.getByRole("button", { name: "Duplicate Quick food in log" }).click();
+  await expect(page.locator(".meal-list > li")).toHaveCount(3);
+  await expect(page.getByRole("row", { name: /Protein \(g\)/ })).toContainText("10.5");
+});
+
 test("password recovery and account deletion work from account settings", async ({ page }) => {
   const email = `recovery-${randomUUID()}@example.test`;
   await page.goto("/sign-up");

@@ -9,15 +9,31 @@ export async function GET(request: Request) {
   if (!userId) return apiError("Sign in to view your food log.", 401);
   const date = new URL(request.url).searchParams.get("date");
   if (!validLogDate(date)) return apiError("Enter a valid date.", 400);
-  const [user, entries] = await Promise.all([
+  const [user, entries, recentFoods] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: userId }, select: { dailyGoals: true } }),
     db.foodLog.findMany({ where: { userId, date }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+    db.$queryRaw<{ id: string; snapshot: string }[]>`
+      SELECT "id", "snapshot" FROM (
+        SELECT "id", "snapshot", "createdAt",
+          ROW_NUMBER() OVER (
+            PARTITION BY json_extract("snapshot", '$.meal.entries[0].food.id')
+            ORDER BY "createdAt" DESC, "id" DESC
+          ) AS "rank"
+        FROM "FoodLog"
+        WHERE "userId" = ${userId} AND json_extract("snapshot", '$.kind') = 'food'
+      )
+      WHERE "rank" = 1 ORDER BY "createdAt" DESC, "id" DESC LIMIT 10
+    `,
   ]);
   const goals = user.dailyGoals === null
     ? Object.fromEntries(defaultNutrients.map(({ id }) => [id, null]))
     : parseGoals(JSON.parse(user.dailyGoals));
   if (!goals) throw new Error("Invalid stored daily goals.");
-  return Response.json({ goals, items: entries.map(({ id, snapshot }) => ({ id, snapshot: parseSnapshot(snapshot) })) },
+  return Response.json({
+    goals,
+    items: entries.map(({ id, snapshot }) => ({ id, snapshot: parseSnapshot(snapshot) })),
+    recentFoods: recentFoods.map(({ id, snapshot }) => ({ id, snapshot: parseSnapshot(snapshot) })),
+  },
     { headers: { "Cache-Control": "no-store" } });
 }
 

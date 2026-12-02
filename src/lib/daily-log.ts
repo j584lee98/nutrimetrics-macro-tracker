@@ -10,6 +10,14 @@ export function validLogDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function previousLogDate(value: string): string | null {
+  if (!validLogDate(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  const previous = date.toISOString().slice(0, 10);
+  return validLogDate(previous) ? previous : null;
+}
+
 export function parseGoals(value: unknown): DailyGoals | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = Object.fromEntries(Object.entries(value));

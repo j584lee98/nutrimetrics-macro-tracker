@@ -89,6 +89,13 @@ footer > span:first-child { color: var(--ink); font-weight: bold; }
 .daily-snapshot { flex-basis: 100%; }
 .daily-snapshot summary { color: var(--green); cursor: pointer; font-weight: 700; }
 .daily-snapshot ul { padding-left: 20px; }
+.daily-recent { display: grid; gap: 8px; padding: 0; list-style: none; }
+.daily-recent li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.daily-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; flex-basis: 100%; }
+.daily-edit label { display: grid; gap: 5px; font-size: 12px; }
+.daily-edit input { width: 140px; padding: 10px; border: 1px solid #cbd6c9; border-radius: 6px; font: inherit; }
+.daily-edit input:focus-visible { outline: 3px solid #9db89b; outline-offset: 2px; }
+.meal-list .daily-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .daily-date, .daily-inputs label { display: grid; gap: 8px; font-size: 13px; font-weight: 700; }
 .daily-date { max-width: 220px; margin: 20px 0; }
 .daily-inputs { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }

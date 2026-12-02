@@ -60,6 +60,8 @@ For older databases, back up before migrating. The meal-builder migration remove
 
 Signed-in users can download a JSON export or request account deletion from Options. Deletion requires a password and email confirmation in the signed-in browser; existing backups and downloaded files are not erased. The export contains profile data, stored preferences, foods, meals, plans, nutrient overrides, and food-log snapshots; it excludes credentials and sessions. `null` preferences indicate app defaults. The export is not a database backup and cannot currently be imported.
 
+The daily tracker can edit logged amounts or servings, duplicate entries, append the previous day's log, and log recently used individual foods again. These actions use the stored snapshots, even if the original food or meal has changed or been deleted.
+
 ## Commands
 
 | Command | Purpose |
